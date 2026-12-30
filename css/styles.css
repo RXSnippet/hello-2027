@@ -1033,6 +1033,34 @@ button {
   margin: -8px 4px -4px 0;
 }
 
+.scroll-hint.is-locked {
+  background: var(--paper-yellow);
+  color: var(--ink);
+}
+
+.scroll-hint.is-locked .scroll-arrow {
+  animation: none;
+}
+
+.btn.is-locked {
+  background: var(--paper-yellow);
+  color: var(--ink);
+}
+
+.lock-status-note {
+  margin: 0;
+  width: 100%;
+  text-align: center;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
 .privacy-caption {
   margin: 0;
   width: 100%;
@@ -2786,17 +2814,16 @@ button {
   position: absolute;
   inset: 0;
   background: var(--ink);
-  clip-path: polygon(0 0, 50% 56%, 100% 0, 100% 5%, 50% 61%, 0 5%);
+  clip-path: polygon(0 0, 100% 0, 50% 58%);
   z-index: 2;
 }
 
 .re-flap::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 3px 3px 3px;
   background: var(--cream);
-  clip-path: polygon(0 0, 50% 54%, 100% 0);
-  z-index: 1;
+  clip-path: polygon(0 0, 100% 0, 50% 54%);
 }
 
 .re-wax-seal {

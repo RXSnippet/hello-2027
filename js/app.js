@@ -18,11 +18,21 @@ const STEP_LABELS = [
   'Step 4 of 4 · Preview & post',
 ];
 
+const NEW_YEAR_TARGET_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+const LOCK_MESSAGE = 'It is locked. It will unlock on 1st January 2027.';
+
+const LOCK_ICON_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+const ARROW_DOWN_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>';
+
 const state = {
   screen: 'home',
   wizardStep: 1,
   previewSide: 'cover', // 'cover' | 'inside'
+  demoActive: false,
   demoTargetMs: null,
+  clockOffsetMs: 0,
   hasCelebrated: false,
   lastTickSec: null,
   lastClockValues: { days: '', hours: '', minutes: '', seconds: '' },
@@ -80,18 +90,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const params = new URLSearchParams(window.location.search);
   const urlDemo = params.get('demo') === '1';
+  state.demoActive = urlDemo;
   const initRes = await dataService.init({ forceDemo: urlDemo });
+  await syncServerClock();
   updateModeBadges();
   updateDemoAdminLabel();
 
-  if (urlDemo) openDemoPanel(true);
-
-  const realTarget = new Date('2027-01-01T00:00:00').getTime();
-  if (Date.now() >= realTarget) {
+  if (urlDemo) {
+    startLast10Demo();
+  } else if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
     state.hasCelebrated = true;
     showCelebrationPopup(false);
     $('midnight-banner').classList.remove('hidden');
   }
+  updateLockUI();
   tickClock();
   setInterval(tickClock, 200);
 
@@ -118,12 +130,15 @@ function updateMuteUI() {
 }
 
 function updateModeBadges() {
-  $('demo-pill-label').textContent = dataService.isDemo() ? 'Demo' : 'Live';
+  const pill = $('demo-pill-label');
+  if (pill) pill.textContent = state.demoTargetMs ? 'Back' : 'Last 10s';
 }
 
 function updateDemoAdminLabel() {
+  const btn = $('demo-admin-toggle-btn');
+  if (!btn) return;
   const active = dataService.isDemo() ? dataService.demoAdmin : dataService.isAdmin;
-  $('demo-admin-toggle-btn').textContent = `Admin: ${active ? 'On' : 'Off'}`;
+  btn.textContent = `Admin: ${active ? 'On' : 'Off'}`;
 }
 
 async function refreshUserQuota() {
@@ -152,7 +167,81 @@ function openDemoPanel(open) {
 /* ============================================================================
    NAVIGATION
    ============================================================================ */
+function getSyncedNow() {
+  return Date.now() + state.clockOffsetMs;
+}
+
+async function syncServerClock() {
+  if (!window.location.protocol.startsWith('http')) return;
+  try {
+    const t0 = Date.now();
+    const res = await fetch(window.location.href, { method: 'HEAD', cache: 'no-store' });
+    const dateHdr = res.headers.get('Date');
+    if (!dateHdr) return;
+    const serverMs = new Date(dateHdr).getTime();
+    if (!Number.isFinite(serverMs)) return;
+    const rtt = Math.max(0, Date.now() - t0);
+    state.clockOffsetMs = serverMs + rtt / 2 - Date.now();
+  } catch {
+    // Fallback cleanly to local device clock if offline or blocked
+  }
+}
+
+function isWallUnlocked() {
+  return (
+    state.hasCelebrated ||
+    state.demoActive ||
+    Boolean(state.demoTargetMs) ||
+    getSyncedNow() >= NEW_YEAR_TARGET_MS
+  );
+}
+
+function updateLockUI() {
+  const unlocked = isWallUnlocked();
+  const badgeText = $('countdown-badge-text');
+  if (badgeText) {
+    badgeText.textContent = unlocked ? 'Welcome to 2027' : 'Coming Soon';
+  }
+
+  const scrollBtn = $('scroll-down-cta');
+  const scrollLabel = $('scroll-cta-label');
+  const scrollIcon = $('scroll-cta-icon');
+  if (scrollBtn && scrollLabel && scrollIcon) {
+    scrollBtn.classList.toggle('is-locked', !unlocked);
+    scrollBtn.setAttribute(
+      'aria-label',
+      unlocked ? 'Scroll down to send a greeting card' : 'Send greeting card (locked until 1st January 2027)'
+    );
+    scrollLabel.textContent = unlocked ? 'Scroll to send a card' : 'Send greeting card';
+    scrollIcon.innerHTML = unlocked ? ARROW_DOWN_SVG : LOCK_ICON_SVG;
+  }
+
+  const sendBtn = $('send-card-btn');
+  if (sendBtn) {
+    sendBtn.classList.toggle('is-locked', !unlocked);
+    sendBtn.textContent = unlocked
+      ? 'Send your greeting card'
+      : 'Locked · Unlocks Jan 1, 2027';
+  }
+
+  const browseBtn = $('browse-wall-btn');
+  if (browseBtn) {
+    browseBtn.classList.toggle('is-locked', !unlocked);
+  }
+
+  const lockNote = $('lock-status-note');
+  if (lockNote) {
+    lockNote.classList.toggle('hidden', unlocked);
+  }
+}
+
 async function goToScreen(target) {
+  if ((target === 'postbox' || target === 'create' || target === 'mycards') && !isWallUnlocked()) {
+    sfx.error();
+    showToast(LOCK_MESSAGE);
+    return;
+  }
+
   if ((target === 'create' || target === 'mycards') && !dataService.currentUser) {
     state.pendingRouteAfterLogin = target;
     openLoginModal();
@@ -211,8 +300,9 @@ function updateFlipUnit(unit, val) {
 }
 
 function tickClock() {
-  const targetMs = state.demoTargetMs ?? new Date('2027-01-01T00:00:00').getTime();
-  const diff = targetMs - Date.now();
+  const nowMs = getSyncedNow();
+  const targetMs = state.demoTargetMs ?? NEW_YEAR_TARGET_MS;
+  const diff = targetMs - nowMs;
 
   if (diff <= 0 || (state.hasCelebrated && !state.demoTargetMs)) {
     $('flip-clock').classList.add('hidden');
@@ -221,6 +311,7 @@ function tickClock() {
       state.hasCelebrated = true;
       state.demoTargetMs = null;
       $('midnight-banner').classList.remove('hidden');
+      updateLockUI();
       showCelebrationPopup(true);
     }
     return;
@@ -254,10 +345,39 @@ function tickClock() {
   }
 }
 
+function startLast10Demo() {
+  sfx.tap(1.15);
+  state.demoActive = true;
+  state.hasCelebrated = false;
+  state.lastTickSec = null;
+  state.demoTargetMs = getSyncedNow() + 10_200;
+  $('celebration-modal').classList.add('hidden');
+  $('midnight-banner').classList.add('hidden');
+  openDemoPanel(false);
+  updateModeBadges();
+  updateLockUI();
+  goToScreen('home');
+  tickClock();
+}
+
+function stopLast10Demo() {
+  sfx.tap(0.95);
+  state.demoActive = false;
+  state.demoTargetMs = null;
+  state.lastTickSec = null;
+  state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
+  $('final-ten-overlay').classList.add('hidden');
+  updateModeBadges();
+  updateLockUI();
+  tickClock();
+}
+
 function showCelebrationPopup(playAudio = true) {
   $('final-ten-overlay').classList.add('hidden');
   $('flip-clock').classList.add('hidden');
   state.demoTargetMs = null;
+  updateModeBadges();
+  updateLockUI();
   $('celebration-modal').classList.remove('hidden');
   fx.fireworksShow();
   if (playAudio) sfx.fireworks();
@@ -839,76 +959,19 @@ function bindEvents() {
   });
 
   $('demo-toggle-btn').addEventListener('click', () => {
-    sfx.tap(1.15);
-    openDemoPanel($('demo-panel').classList.contains('hidden'));
+    if (state.demoTargetMs) stopLast10Demo();
+    else startLast10Demo();
   });
-  $('demo-close-btn').addEventListener('click', () => openDemoPanel(false));
-
-  $('demo-last10-btn').addEventListener('click', () => {
-    sfx.tap(1.15);
-    dataService.enableDemoMode();
-    updateModeBadges();
-    state.hasCelebrated = false;
-    state.lastTickSec = null;
-    state.demoTargetMs = Date.now() + 10_200;
-    $('celebration-modal').classList.add('hidden');
-    $('midnight-banner').classList.add('hidden');
-    openDemoPanel(false);
-    goToScreen('home');
-    tickClock();
-  });
-
-  $('demo-celebrate-btn').addEventListener('click', () => {
-    openDemoPanel(false);
-    state.hasCelebrated = true;
-    $('midnight-banner').classList.remove('hidden');
-    showCelebrationPopup(true);
-  });
-
-  $('demo-skip-login-btn').addEventListener('click', async () => {
-    sfx.success();
-    dataService.skipDemoLogin();
-    updateModeBadges();
-    openDemoPanel(false);
-    await goToScreen('postbox');
-    showToast('Demo mode active (localStorage only).');
-  });
-
-  $('demo-load12-btn').addEventListener('click', async () => {
-    sfx.tap(1.2);
-    dataService.enableDemoMode();
-    dataService.loadSample12Cards();
-    updateModeBadges();
-    openDemoPanel(false);
-    await goToScreen('postbox');
-    showToast('Loaded 12 sticker cards!');
-  });
-
-  $('demo-admin-toggle-btn').addEventListener('click', async () => {
-    sfx.tap(1.1);
-    dataService.enableDemoMode();
-    dataService.toggleDemoAdmin();
-    updateDemoAdminLabel();
-    showToast(`Demo Admin ${dataService.demoAdmin ? 'ON' : 'OFF'}`);
-    if (state.screen === 'postbox') await loadWall({ reset: true, onlyMine: false });
-  });
-
-  $('demo-reset-btn').addEventListener('click', async () => {
-    sfx.tap(0.95);
-    dataService.resetDemoData();
-    state.demoTargetMs = null;
-    state.hasCelebrated = false;
-    state.lastTickSec = null;
-    $('midnight-banner').classList.add('hidden');
-    $('celebration-modal').classList.add('hidden');
-    openDemoPanel(false);
-    await refreshUserQuota();
-    await goToScreen('home');
-    tickClock();
-    showToast('Demo data reset!');
-  });
+  $('demo-close-btn')?.addEventListener('click', () => openDemoPanel(false));
+  $('demo-last10-btn')?.addEventListener('click', startLast10Demo);
 
   $('scroll-down-cta').addEventListener('click', () => {
+    if (!isWallUnlocked()) {
+      sfx.error();
+      showToast(LOCK_MESSAGE);
+      $('send-card-section').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
     sfx.tap(1.05);
     $('send-card-section').scrollIntoView({ behavior: 'smooth' });
   });
@@ -929,6 +992,11 @@ function bindEvents() {
   });
 
   $('send-card-btn').addEventListener('click', () => {
+    if (!isWallUnlocked()) {
+      sfx.error();
+      showToast(LOCK_MESSAGE);
+      return;
+    }
     sfx.tap(1.2);
     if (dataService.currentUser) goToScreen('postbox');
     else {
@@ -937,6 +1005,11 @@ function bindEvents() {
     }
   });
   $('browse-wall-btn').addEventListener('click', () => {
+    if (!isWallUnlocked()) {
+      sfx.error();
+      showToast(LOCK_MESSAGE);
+      return;
+    }
     sfx.tap(1.1);
     goToScreen('postbox');
   });
