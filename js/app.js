@@ -950,8 +950,42 @@ async function handleConfirmPost() {
 /* ============================================================================
    EVENTS
    ============================================================================ */
+function setupInteractiveStickers() {
+  const pitches = [1.0, 1.15, 1.28, 1.4, 0.92, 1.5];
+  document.querySelectorAll('.sticker-deco').forEach((el, idx) => {
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', 'Bounce sticker');
+    el.removeAttribute('aria-hidden');
+
+    const trigger = (e) => {
+      e.stopPropagation();
+      sfx.tap(pitches[idx % pitches.length]);
+      el.classList.remove('is-bouncing');
+      void el.offsetWidth;
+      el.classList.add('is-bouncing');
+      const rect = el.getBoundingClientRect();
+      if (fx && rect.width > 0) {
+        const nx = (rect.left + rect.width / 2) / window.innerWidth;
+        const ny = (rect.top + rect.height / 2) / window.innerHeight;
+        fx.confettiBurst(nx, ny, 10);
+      }
+      setTimeout(() => el.classList.remove('is-bouncing'), 560);
+    };
+
+    el.addEventListener('click', trigger);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        trigger(e);
+      }
+    });
+  });
+}
+
 function bindEvents() {
   setupStickerGestureListeners();
+  setupInteractiveStickers();
 
   $('mute-btn').addEventListener('click', () => {
     sfx.toggleMute();
