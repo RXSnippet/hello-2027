@@ -1,0 +1,1127 @@
+/**
+ * Hello 2027 — Main Application Controller (Redesigned Cover + Stickers Only Edition)
+ */
+import { APP_CONFIG, COVER_COLORS, FONT_STYLES } from './config.js';
+import { dataService } from './data-service.js';
+import { renderGreetingCard } from './card-renderer.js';
+import { FxEngine } from './fx.js';
+import { cleanPlainText, containsBadWord, isValidEmail, relativeTime } from './safety.js';
+import { sfx } from './sfx.js';
+import { getStickerLabel, STICKER_PACK } from './stickers.js';
+
+const $ = (id) => document.getElementById(id);
+
+const STEP_LABELS = [
+  'Step 1 of 4 · Write your note',
+  'Step 2 of 4 · Cover colour & font',
+  'Step 3 of 4 · Place stickers',
+  'Step 4 of 4 · Preview & post',
+];
+
+const state = {
+  screen: 'home',
+  wizardStep: 1,
+  previewSide: 'cover', // 'cover' | 'inside'
+  demoTargetMs: null,
+  hasCelebrated: false,
+  lastTickSec: null,
+  lastClockValues: { days: '', hours: '', minutes: '', seconds: '' },
+  pendingRouteAfterLogin: null,
+  wallCards: [],
+  wallHasMore: false,
+  loadingMore: false,
+  highlightCardId: null,
+  openedCard: null,
+  cardModalOpenSide: true, // true = inside, false = cover
+  selectedReportReason: 'Inappropriate language',
+  isPosting: false,
+  userCardCount: 0,
+  selectedStickerId: null,
+  draft: defaultDraft(),
+};
+
+function defaultDraft() {
+  return {
+    note: '',
+    authorName: '',
+    shape: 'rectangle',
+    design: {
+      headerStyle: 'cover',
+      headerText: 'HAPPY NEW YEAR',
+      bgColor: '#FFFFFF', // Simple WHITE default cover!
+      borderStyle: 'solid',
+      fontFamily: 'editorial',
+    },
+    stickers: [
+      { id: 'init-1', emoji: 'sparkle-gold', x: 80, y: 16, scale: 0.9, rotate: 0 },
+      { id: 'init-2', emoji: 'champagne', x: 20, y: 82, scale: 0.9, rotate: -6 },
+    ],
+  };
+}
+
+let fx = null;
+let toastTimer = null;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  fx = new FxEngine();
+
+  const unlockOnce = () => {
+    sfx.unlock();
+    document.removeEventListener('pointerdown', unlockOnce);
+  };
+  document.addEventListener('pointerdown', unlockOnce, { passive: true });
+
+  $('celeb-note-text').textContent = APP_CONFIG.celebrationNote;
+  updateMuteUI();
+  buildCoverAndFontPickers();
+  buildStickerPicker();
+  bindEvents();
+  setupScrollObserver();
+
+  const params = new URLSearchParams(window.location.search);
+  const urlDemo = params.get('demo') === '1';
+  const initRes = await dataService.init({ forceDemo: urlDemo });
+  updateModeBadges();
+  updateDemoAdminLabel();
+
+  if (urlDemo) openDemoPanel(true);
+
+  const realTarget = new Date('2027-01-01T00:00:00').getTime();
+  if (Date.now() >= realTarget) {
+    state.hasCelebrated = true;
+    showCelebrationPopup(false);
+    $('midnight-banner').classList.remove('hidden');
+  }
+  tickClock();
+  setInterval(tickClock, 200);
+
+  if (initRes.user) refreshUserQuota();
+});
+
+/* ============================================================================
+   UI HELPERS
+   ============================================================================ */
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function updateMuteUI() {
+  const muted = sfx.isMuted();
+  $('mute-icon').innerHTML = muted
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  $('mute-btn').setAttribute('aria-pressed', String(muted));
+}
+
+function updateModeBadges() {
+  $('demo-pill-label').textContent = dataService.isDemo() ? 'Demo' : 'Live';
+}
+
+function updateDemoAdminLabel() {
+  const active = dataService.isDemo() ? dataService.demoAdmin : dataService.isAdmin;
+  $('demo-admin-toggle-btn').textContent = `Admin: ${active ? 'On' : 'Off'}`;
+}
+
+async function refreshUserQuota() {
+  if (!dataService.currentUser) {
+    state.userCardCount = 0;
+    $('user-quota-pill').classList.add('hidden');
+    $('logout-btn').classList.add('hidden');
+    return;
+  }
+  try {
+    state.userCardCount = await dataService.getUserCardCount();
+  } catch {
+    state.userCardCount = 0;
+  }
+  $('user-quota-pill').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} yours`;
+  $('user-quota-pill').classList.remove('hidden');
+  $('wizard-quota-badge').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} used`;
+  $('logout-btn').classList.remove('hidden');
+}
+
+function openDemoPanel(open) {
+  $('demo-panel').classList.toggle('hidden', !open);
+  $('demo-toggle-btn').setAttribute('aria-expanded', String(open));
+}
+
+/* ============================================================================
+   NAVIGATION
+   ============================================================================ */
+async function goToScreen(target) {
+  if ((target === 'create' || target === 'mycards') && !dataService.currentUser) {
+    state.pendingRouteAfterLogin = target;
+    openLoginModal();
+    return;
+  }
+
+  state.screen = target;
+  $('screen-home').classList.toggle('active', target === 'home');
+  $('screen-postbox').classList.toggle('active', target === 'postbox' || target === 'mycards');
+  $('screen-create').classList.toggle('active', target === 'create');
+  $('bottom-nav').classList.toggle('hidden', target === 'home');
+
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.nav === target);
+  });
+
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (target === 'postbox' || target === 'mycards') {
+    const isMine = target === 'mycards';
+    $('wall-heading').textContent = isMine ? 'MY CARDS' : 'POST BOX';
+    $('wall-sub').textContent = isMine
+      ? 'Your posted card covers (max 3)'
+      : 'Tap any cover to flip it open!';
+    await refreshUserQuota();
+    await loadWall({ reset: true, onlyMine: isMine });
+  }
+
+  if (target === 'create') {
+    await refreshUserQuota();
+    if (state.userCardCount >= APP_CONFIG.maxCardsPerEmail) {
+      showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per email.`);
+    }
+    setWizardStep(state.wizardStep);
+  }
+}
+
+/* ============================================================================
+   COUNTDOWN & CELEBRATION
+   ============================================================================ */
+function pad2(n) {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+function updateFlipUnit(unit, val) {
+  if (state.lastClockValues[unit] === val) return;
+  state.lastClockValues[unit] = val;
+  const card = document.querySelector(`.flip-card[data-unit="${unit}"]`);
+  if (!card) return;
+  card.querySelectorAll('span').forEach((sp) => {
+    sp.textContent = val;
+  });
+  card.classList.remove('is-flipping');
+  void card.offsetWidth;
+  card.classList.add('is-flipping');
+}
+
+function tickClock() {
+  const targetMs = state.demoTargetMs ?? new Date('2027-01-01T00:00:00').getTime();
+  const diff = targetMs - Date.now();
+
+  if (diff <= 0 || (state.hasCelebrated && !state.demoTargetMs)) {
+    $('flip-clock').classList.add('hidden');
+    $('final-ten-overlay').classList.add('hidden');
+    if (!state.hasCelebrated) {
+      state.hasCelebrated = true;
+      state.demoTargetMs = null;
+      $('midnight-banner').classList.remove('hidden');
+      showCelebrationPopup(true);
+    }
+    return;
+  }
+
+  const totalSec = Math.ceil(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+
+  if (totalSec <= 10) {
+    $('flip-clock').classList.add('hidden');
+    $('final-ten-overlay').classList.remove('hidden');
+    if (state.lastTickSec !== totalSec) {
+      state.lastTickSec = totalSec;
+      const numEl = $('final-ten-number');
+      numEl.textContent = String(totalSec);
+      numEl.classList.remove('pulse');
+      void numEl.offsetWidth;
+      numEl.classList.add('pulse');
+      sfx.tick(totalSec);
+    }
+  } else {
+    $('flip-clock').classList.remove('hidden');
+    $('final-ten-overlay').classList.add('hidden');
+    updateFlipUnit('days', pad2(days));
+    updateFlipUnit('hours', pad2(hours));
+    updateFlipUnit('minutes', pad2(minutes));
+    updateFlipUnit('seconds', pad2(seconds));
+  }
+}
+
+function showCelebrationPopup(playAudio = true) {
+  $('final-ten-overlay').classList.add('hidden');
+  $('flip-clock').classList.add('hidden');
+  state.demoTargetMs = null;
+  $('celebration-modal').classList.remove('hidden');
+  fx.fireworksShow();
+  if (playAudio) sfx.fireworks();
+}
+
+/* ============================================================================
+   EMAIL-ONLY LOGIN
+   ============================================================================ */
+function openLoginModal() {
+  $('login-error').textContent = '';
+  $('login-status-msg').classList.add('hidden');
+  $('login-modal').classList.remove('hidden');
+  setTimeout(() => $('login-email-input').focus(), 120);
+}
+
+function closeLoginModal() {
+  $('login-modal').classList.add('hidden');
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+  const email = $('login-email-input').value.trim().toLowerCase();
+  if (!isValidEmail(email)) {
+    sfx.error();
+    $('login-error').textContent = 'Please enter a valid email address.';
+    return;
+  }
+  $('login-error').textContent = '';
+  $('login-submit-btn').disabled = true;
+
+  try {
+    const res = await dataService.sendEmailLogin(email);
+    if (res.status === 'signed_in') {
+      sfx.success();
+      closeLoginModal();
+      await refreshUserQuota();
+      const next = state.pendingRouteAfterLogin || 'postbox';
+      state.pendingRouteAfterLogin = null;
+      await goToScreen(next);
+      showToast('Signed in! Welcome to Hello 2027.');
+    } else {
+      sfx.success();
+      const s = $('login-status-msg');
+      s.textContent = 'Sign-in link sent! Open your email inbox to enter.';
+      s.classList.remove('hidden');
+    }
+  } catch (err) {
+    sfx.error();
+    $('login-error').textContent = err.message || 'Could not sign in.';
+  } finally {
+    $('login-submit-btn').disabled = false;
+  }
+}
+
+/* ============================================================================
+   POST BOX WALL & 3D COVER ↔ INSIDE FLIP MODAL
+   ============================================================================ */
+async function loadWall({ reset = false, onlyMine = false } = {}) {
+  if (state.loadingMore) return;
+  state.loadingMore = true;
+
+  try {
+    const res = await dataService.fetchWallPage({ reset, onlyMine });
+    state.wallHasMore = res.hasMore;
+
+    const wall = $('card-wall');
+    if (reset) {
+      state.wallCards = res.cards;
+      wall.textContent = '';
+    } else {
+      state.wallCards = [...state.wallCards, ...res.cards];
+    }
+
+    const count = state.wallCards.length;
+    $('wall-count-pill').textContent = `${count}${state.wallHasMore ? '+' : ''} ${count === 1 ? 'card' : 'cards'}`;
+    $('wall-empty').classList.toggle('hidden', count > 0);
+    $('wall-empty-text').textContent = onlyMine
+      ? "You haven't posted a card yet. Create your first 2027 cover!"
+      : 'No cards yet. Be the first to post!';
+
+    res.cards.forEach((card) => wall.appendChild(createWallCardSlot(card)));
+    $('load-more-btn').classList.toggle('hidden', !state.wallHasMore);
+  } catch (err) {
+    showToast(err.message || 'Could not load cards');
+  } finally {
+    state.loadingMore = false;
+  }
+}
+
+function createWallCardSlot(card) {
+  const slot = document.createElement('button');
+  slot.type = 'button';
+  slot.className = 'wall-card-slot';
+
+  if (card.id === state.highlightCardId) {
+    slot.classList.add('pop-new');
+    const nb = document.createElement('span');
+    nb.className = 'wall-new-badge';
+    nb.textContent = '✦ NEW';
+    slot.appendChild(nb);
+    setTimeout(() => { state.highlightCardId = null; }, 1200);
+  } else if (card.hidden) {
+    const hb = document.createElement('span');
+    hb.className = 'wall-hidden-badge';
+    hb.textContent = 'HIDDEN';
+    slot.appendChild(hb);
+  }
+
+  // Show the user's designed COVER (white or colour + stickers) on the wall!
+  slot.appendChild(renderGreetingCard(card, { mode: 'cover', compact: true }));
+
+  const footer = document.createElement('div');
+  footer.className = 'wall-card-footer';
+  const author = document.createElement('span');
+  author.className = 'wall-author-tag';
+  author.textContent = card.authorName || 'Friend';
+  const time = document.createElement('span');
+  time.className = 'wall-time-tag';
+  time.textContent = relativeTime(card.createdAt);
+  footer.append(author, time);
+  slot.appendChild(footer);
+
+  slot.addEventListener('click', () => openCardModal(card));
+  return slot;
+}
+
+function setupScrollObserver() {
+  if (!('IntersectionObserver' in window)) return;
+  const obs = new IntersectionObserver(
+    (entries) => {
+      if (
+        entries[0].isIntersecting &&
+        state.wallHasMore &&
+        !state.loadingMore &&
+        (state.screen === 'postbox' || state.screen === 'mycards')
+      ) {
+        loadWall({ reset: false, onlyMine: state.screen === 'mycards' });
+      }
+    },
+    { rootMargin: '140px' }
+  );
+  obs.observe($('wall-sentinel'));
+}
+
+function openCardModal(card) {
+  state.openedCard = card;
+  state.cardModalOpenSide = true;
+  sfx.cardOpen();
+
+  // Render exact COVER on front face & yellowish paper NOTE on inside face!
+  const coverHost = $('card-open-cover');
+  const insideHost = $('card-open-inside');
+  coverHost.textContent = '';
+  insideHost.textContent = '';
+  coverHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
+  insideHost.appendChild(renderGreetingCard(card, { mode: 'inside', compact: false }));
+
+  $('card-open-author').textContent = `by ${card.authorName || 'Friend'}`;
+  $('card-open-shape').textContent = `${relativeTime(card.createdAt)} ago`;
+
+  const isOwner = dataService.currentUser && card.authorId === dataService.currentUser.uid;
+  const isAdmin = dataService.isAdmin;
+  $('card-report-btn').classList.toggle('hidden', Boolean(isOwner));
+  $('card-delete-btn').classList.toggle('hidden', !isOwner && !isAdmin);
+  $('card-admin-hide-btn').classList.toggle('hidden', !isAdmin);
+  $('card-admin-hide-btn').textContent = card.hidden ? 'Unhide card' : 'Hide card';
+
+  const inner = $('card-flip-inner');
+  inner.classList.remove('is-open', 'is-closing', 'is-entering');
+  $('card-open-modal').classList.remove('hidden');
+
+  // Stage 1: Bring closed card smoothly forward
+  requestAnimationFrame(() => {
+    inner.classList.add('is-entering');
+    // Stage 2: Hinge front cover OPEN along left spine like a real book!
+    setTimeout(() => {
+      inner.classList.add('is-open');
+      // Fire subtle celebratory confetti around top edges so note text stays crystal clear!
+      fx.confettiBurst(0.18, 0.22, 18);
+      fx.confettiBurst(0.82, 0.22, 18);
+    }, 340);
+  });
+}
+
+function closeCardModal() {
+  const inner = $('card-flip-inner');
+  sfx.tap(0.85);
+  // Reverse book flip: fold front cover shut first!
+  inner.classList.remove('is-open');
+  setTimeout(() => inner.classList.add('is-closing'), 360);
+  setTimeout(() => {
+    $('card-open-modal').classList.add('hidden');
+    inner.classList.remove('is-entering', 'is-closing');
+    state.openedCard = null;
+  }, 640);
+}
+
+/* ============================================================================
+   5-STEP WIZARD: WRITE -> SHAPE -> COVER COLOUR & 4 FONTS -> STICKERS ONLY -> PREVIEW
+   ============================================================================ */
+function buildCoverAndFontPickers() {
+  const colorGrid = $('cover-color-grid');
+  COVER_COLORS.forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch-btn';
+    b.dataset.bg = c.color;
+    const dot = document.createElement('span');
+    dot.className = 'swatch-dot';
+    dot.style.backgroundColor = c.color;
+    const label = document.createElement('span');
+    label.textContent = c.label;
+    b.append(dot, label);
+    b.addEventListener('click', () => {
+      sfx.tap(1.1);
+      state.draft.design.bgColor = c.color;
+      state.previewSide = 'cover';
+      syncPickerActive();
+      renderCreatorPreview();
+    });
+    colorGrid.appendChild(b);
+  });
+
+  const fontGrid = $('font-style-grid');
+  FONT_STYLES.forEach((fs) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'font-btn';
+    b.dataset.font = fs.id;
+    const samp = document.createElement('span');
+    samp.className = `font-sample font-sample-${fs.id}`;
+    samp.textContent = fs.sample;
+    const name = document.createElement('span');
+    name.className = 'font-name';
+    name.textContent = fs.label;
+    b.append(samp, name);
+    b.addEventListener('click', () => {
+      sfx.tap(1.15);
+      state.draft.design.fontFamily = fs.id;
+      syncPickerActive();
+      renderCreatorPreview();
+    });
+    fontGrid.appendChild(b);
+  });
+
+  syncPickerActive();
+}
+
+function syncPickerActive() {
+  const d = state.draft.design;
+  document.querySelectorAll('[data-bg]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.bg === d.bgColor)
+  );
+  document.querySelectorAll('[data-font]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.font === d.fontFamily)
+  );
+}
+
+function buildStickerPicker() {
+  const grid = $('sticker-picker-grid');
+  STICKER_PACK.forEach((stk) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sticker-pick-btn';
+    btn.setAttribute('aria-label', stk.label);
+    btn.innerHTML = stk.svg;
+    btn.addEventListener('click', () => addStickerToDraft(stk.id));
+    grid.appendChild(btn);
+  });
+}
+
+function addStickerToDraft(stickerId) {
+  if (state.draft.stickers.length >= APP_CONFIG.maxStickers) {
+    sfx.error();
+    showToast(`Maximum ${APP_CONFIG.maxStickers} stickers per card!`);
+    return;
+  }
+  sfx.tap(1.3);
+  state.previewSide = 'cover';
+  const id = `stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const spots = [
+    { x: 78, y: 24 },
+    { x: 24, y: 78 },
+    { x: 26, y: 24 },
+    { x: 76, y: 78 },
+    { x: 18, y: 52 },
+    { x: 82, y: 52 },
+  ];
+  const sp = spots[state.draft.stickers.length % spots.length];
+  state.draft.stickers.push({
+    id,
+    emoji: stickerId,
+    x: sp.x,
+    y: sp.y,
+    scale: 1.0,
+    rotate: Math.round((Math.random() - 0.5) * 20),
+  });
+  state.selectedStickerId = id;
+  renderCreatorPreview();
+  syncSelectedStickerControls();
+}
+
+function syncSelectedStickerControls() {
+  $('sticker-count-pill').textContent = `${state.draft.stickers.length} / ${APP_CONFIG.maxStickers}`;
+  const sel = state.draft.stickers.find((s) => s.id === state.selectedStickerId);
+  const panel = $('sticker-controls');
+  if (!sel || state.wizardStep !== 3) {
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+  $('selected-sticker-label').textContent = getStickerLabel(sel.emoji);
+  $('sticker-size-slider').value = String(sel.scale);
+  $('sticker-size-val').textContent = `${sel.scale.toFixed(1)}×`;
+  $('sticker-rotate-slider').value = String(sel.rotate);
+  $('sticker-rotate-val').textContent = `${sel.rotate}°`;
+}
+
+let activeDrag = null;
+let pinchStartDist = null;
+let pinchStartScale = 1;
+
+function handleStickerPointerDown(e, stickerId, containerEl) {
+  e.stopPropagation();
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+  state.selectedStickerId = stickerId;
+  activeDrag = { id: stickerId, rect: containerEl.getBoundingClientRect() };
+  syncSelectedStickerControls();
+  sfx.tap(1.2);
+  document.querySelectorAll('#creator-live-card .gc-sticker').forEach((el) => {
+    el.classList.toggle('selected', el.dataset.stickerId === stickerId);
+  });
+}
+
+function setupStickerGestureListeners() {
+  const host = $('creator-live-card');
+  host.addEventListener('pointermove', (e) => {
+    if (!activeDrag) return;
+    const s = state.draft.stickers.find((item) => item.id === activeDrag.id);
+    if (!s) return;
+    const r = activeDrag.rect;
+    s.x = Math.min(92, Math.max(8, ((e.clientX - r.left) / r.width) * 100));
+    s.y = Math.min(92, Math.max(8, ((e.clientY - r.top) / r.height) * 100));
+    const el = host.querySelector(`[data-sticker-id="${s.id}"]`);
+    if (el) {
+      el.style.left = `${s.x}%`;
+      el.style.top = `${s.y}%`;
+    }
+  });
+  const stop = () => { activeDrag = null; };
+  host.addEventListener('pointerup', stop);
+  host.addEventListener('pointercancel', stop);
+
+  host.addEventListener(
+    'touchstart',
+    (e) => {
+      if (state.wizardStep === 3 && e.touches.length === 2 && state.selectedStickerId) {
+        const s = state.draft.stickers.find((item) => item.id === state.selectedStickerId);
+        if (!s) return;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartScale = s.scale;
+      }
+    },
+    { passive: true }
+  );
+
+  host.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length === 2 && pinchStartDist && state.selectedStickerId) {
+        e.preventDefault();
+        const s = state.draft.stickers.find((item) => item.id === state.selectedStickerId);
+        if (!s) return;
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        s.scale = Math.min(2.1, Math.max(0.55, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
+        const el = host.querySelector(`[data-sticker-id="${s.id}"]`);
+        if (el) {
+          el.style.width = `${54 * s.scale}px`;
+          el.style.height = `${54 * s.scale}px`;
+        }
+        syncSelectedStickerControls();
+      }
+    },
+    { passive: false }
+  );
+
+  host.addEventListener('touchend', () => { pinchStartDist = null; });
+}
+
+function renderCreatorPreview() {
+  $('preview-mode-label').textContent = state.previewSide === 'cover' ? 'Cover' : 'Inside';
+  const host = $('creator-live-card');
+  host.textContent = '';
+  const allowDrag = state.wizardStep === 3 && state.previewSide === 'cover';
+  host.appendChild(
+    renderGreetingCard(state.draft, {
+      mode: state.previewSide,
+      compact: false,
+      draggableStickers: allowDrag,
+      selectedStickerId: allowDrag ? state.selectedStickerId : null,
+      onStickerDown: handleStickerPointerDown,
+    })
+  );
+  syncSelectedStickerControls();
+}
+
+function setWizardStep(step) {
+  state.wizardStep = Math.max(1, Math.min(4, step));
+  if (state.wizardStep === 3) state.previewSide = 'cover';
+
+  document.querySelectorAll('.step-seg').forEach((seg) => {
+    const n = Number(seg.dataset.step);
+    seg.classList.toggle('active', n === state.wizardStep);
+    seg.classList.toggle('done', n < state.wizardStep);
+  });
+
+  $('wizard-step-label').textContent = STEP_LABELS[state.wizardStep - 1];
+  for (let i = 1; i <= 4; i++) {
+    $(`wizard-step-${i}`).classList.toggle('active', i === state.wizardStep);
+  }
+
+  $('creator-preview-wrap').classList.toggle('hidden', state.wizardStep === 1);
+  $('sticker-drag-hint').classList.toggle('hidden', state.wizardStep !== 3);
+  $('wizard-next-btn').classList.toggle('hidden', state.wizardStep === 4);
+  $('wizard-post-btn').classList.toggle('hidden', state.wizardStep !== 4);
+  $('wizard-back-btn').textContent =
+    state.wizardStep === 4 ? 'Edit' : state.wizardStep === 1 ? 'Wall' : 'Back';
+
+  if (state.wizardStep > 1) renderCreatorPreview();
+  syncSelectedStickerControls();
+}
+
+function validateStep1() {
+  const note = cleanPlainText($('note-input').value, APP_CONFIG.maxNoteLength);
+  const author = cleanPlainText($('author-input').value, APP_CONFIG.maxNameLength);
+  let ok = true;
+  $('note-error').textContent = '';
+  $('author-error').textContent = '';
+
+  if (!note) {
+    $('note-error').textContent = 'Please write your inside note.';
+    ok = false;
+  } else if (containsBadWord(note)) {
+    $('note-error').textContent = 'Please keep your note kind & friendly.';
+    ok = false;
+  }
+  if (!author) {
+    $('author-error').textContent = 'Please enter your name.';
+    ok = false;
+  } else if (containsBadWord(author)) {
+    $('author-error').textContent = 'Please choose a friendly name.';
+    ok = false;
+  }
+  if (!ok) {
+    sfx.error();
+    return false;
+  }
+  state.draft.note = note;
+  state.draft.authorName = author;
+  return true;
+}
+
+/* ============================================================================
+   POSTING ANIMATION
+   ============================================================================ */
+async function handleConfirmPost() {
+  if (state.isPosting) return;
+  if (!validateStep1()) {
+    setWizardStep(1);
+    return;
+  }
+  if (state.userCardCount >= APP_CONFIG.maxCardsPerEmail) {
+    sfx.error();
+    showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per email.`);
+    return;
+  }
+
+  state.isPosting = true;
+  $('wizard-post-btn').disabled = true;
+
+  const overlay = $('post-anim-overlay');
+  const envelope = $('flying-envelope');
+  const postbox = $('anim-postbox');
+  const flap = $('anim-flap');
+  const slotGlow = $('rpb-slot-glow');
+  const shockwave = $('post-shockwave');
+  const postedBanner = $('posted-banner');
+
+  try {
+    const saved = await dataService.createCard(state.draft);
+    state.highlightCardId = saved.id;
+
+    // Reset all realistic animation states
+    postedBanner.classList.add('hidden');
+    envelope.classList.remove('go');
+    postbox.classList.remove('thud');
+    flap.classList.remove('open');
+    slotGlow.classList.remove('on');
+    shockwave.classList.remove('ring');
+    overlay.classList.remove('hidden');
+
+    // Stage 1: Swing hinged brass mail flap open + warm interior glow spills out
+    setTimeout(() => {
+      flap.classList.add('open');
+      slotGlow.classList.add('on');
+      sfx.tap(1.1);
+    }, 120);
+
+    // Stage 2: Envelope arcs down and genuinely slides/clips inside the recessed slot!
+    setTimeout(() => {
+      void envelope.offsetWidth;
+      sfx.whoosh();
+      envelope.classList.add('go');
+    }, 280);
+
+    // Stage 3: Flap clinks shut + post box weighted thud + shockwave ring!
+    setTimeout(() => {
+      flap.classList.remove('open');
+      slotGlow.classList.remove('on');
+      void postbox.offsetWidth;
+      postbox.classList.add('thud');
+      shockwave.classList.add('ring');
+      sfx.thud();
+    }, 1360);
+
+    // Stage 4: Fireworks burst + Posted! message
+    setTimeout(() => {
+      fx.fireworksShow();
+      sfx.success();
+      postedBanner.classList.remove('hidden');
+    }, 1520);
+
+    // Stage 5: Reveal newly posted card on the Post Box wall
+    setTimeout(async () => {
+      overlay.classList.add('hidden');
+      state.draft = defaultDraft();
+      state.selectedStickerId = null;
+      state.previewSide = 'cover';
+      $('note-input').value = '';
+      $('author-input').value = '';
+      $('note-counter').textContent = `0 / ${APP_CONFIG.maxNoteLength}`;
+      $('author-counter').textContent = `0 / ${APP_CONFIG.maxNameLength}`;
+      state.wizardStep = 1;
+      syncPickerActive();
+
+      await goToScreen('postbox');
+      const heroBox = $('hero-postbox-svg');
+      heroBox.classList.remove('shake');
+      void heroBox.offsetWidth;
+      heroBox.classList.add('shake');
+    }, 2750);
+  } catch (err) {
+    sfx.error();
+    showToast(err.message || 'Could not post card.');
+    overlay.classList.add('hidden');
+  } finally {
+    setTimeout(() => {
+      state.isPosting = false;
+      $('wizard-post-btn').disabled = false;
+    }, 2850);
+  }
+}
+
+/* ============================================================================
+   EVENTS
+   ============================================================================ */
+function bindEvents() {
+  setupStickerGestureListeners();
+
+  $('mute-btn').addEventListener('click', () => {
+    sfx.toggleMute();
+    updateMuteUI();
+  });
+
+  $('demo-toggle-btn').addEventListener('click', () => {
+    sfx.tap(1.15);
+    openDemoPanel($('demo-panel').classList.contains('hidden'));
+  });
+  $('demo-close-btn').addEventListener('click', () => openDemoPanel(false));
+
+  $('demo-last10-btn').addEventListener('click', () => {
+    sfx.tap(1.15);
+    dataService.enableDemoMode();
+    updateModeBadges();
+    state.hasCelebrated = false;
+    state.lastTickSec = null;
+    state.demoTargetMs = Date.now() + 10_200;
+    $('celebration-modal').classList.add('hidden');
+    $('midnight-banner').classList.add('hidden');
+    openDemoPanel(false);
+    goToScreen('home');
+    tickClock();
+  });
+
+  $('demo-celebrate-btn').addEventListener('click', () => {
+    openDemoPanel(false);
+    state.hasCelebrated = true;
+    $('midnight-banner').classList.remove('hidden');
+    showCelebrationPopup(true);
+  });
+
+  $('demo-skip-login-btn').addEventListener('click', async () => {
+    sfx.success();
+    dataService.skipDemoLogin();
+    updateModeBadges();
+    openDemoPanel(false);
+    await goToScreen('postbox');
+    showToast('Demo mode active (localStorage only).');
+  });
+
+  $('demo-load12-btn').addEventListener('click', async () => {
+    sfx.tap(1.2);
+    dataService.enableDemoMode();
+    dataService.loadSample12Cards();
+    updateModeBadges();
+    openDemoPanel(false);
+    await goToScreen('postbox');
+    showToast('Loaded 12 sticker cards!');
+  });
+
+  $('demo-admin-toggle-btn').addEventListener('click', async () => {
+    sfx.tap(1.1);
+    dataService.enableDemoMode();
+    dataService.toggleDemoAdmin();
+    updateDemoAdminLabel();
+    showToast(`Demo Admin ${dataService.demoAdmin ? 'ON' : 'OFF'}`);
+    if (state.screen === 'postbox') await loadWall({ reset: true, onlyMine: false });
+  });
+
+  $('demo-reset-btn').addEventListener('click', async () => {
+    sfx.tap(0.95);
+    dataService.resetDemoData();
+    state.demoTargetMs = null;
+    state.hasCelebrated = false;
+    state.lastTickSec = null;
+    $('midnight-banner').classList.add('hidden');
+    $('celebration-modal').classList.add('hidden');
+    openDemoPanel(false);
+    await refreshUserQuota();
+    await goToScreen('home');
+    tickClock();
+    showToast('Demo data reset!');
+  });
+
+  $('scroll-down-cta').addEventListener('click', () => {
+    sfx.tap(1.05);
+    $('send-card-section').scrollIntoView({ behavior: 'smooth' });
+  });
+  $('reopen-popup-btn').addEventListener('click', () => showCelebrationPopup(true));
+  $('celeb-fireworks-btn').addEventListener('click', () => {
+    sfx.fireworks();
+    fx.fireworksShow();
+  });
+  const closeCeleb = () => {
+    sfx.tap(0.95);
+    $('celebration-modal').classList.add('hidden');
+    $('midnight-banner').classList.remove('hidden');
+  };
+  $('celeb-close-x').addEventListener('click', closeCeleb);
+  $('celeb-close-btn').addEventListener('click', () => {
+    closeCeleb();
+    setTimeout(() => $('send-card-section').scrollIntoView({ behavior: 'smooth' }), 180);
+  });
+
+  $('send-card-btn').addEventListener('click', () => {
+    sfx.tap(1.2);
+    if (dataService.currentUser) goToScreen('postbox');
+    else {
+      state.pendingRouteAfterLogin = 'postbox';
+      openLoginModal();
+    }
+  });
+  $('browse-wall-btn').addEventListener('click', () => {
+    sfx.tap(1.1);
+    goToScreen('postbox');
+  });
+
+  $('login-close-btn').addEventListener('click', closeLoginModal);
+  $('login-form').addEventListener('submit', handleLoginSubmit);
+  $('login-demo-skip-btn').addEventListener('click', async () => {
+    sfx.success();
+    dataService.skipDemoLogin();
+    updateModeBadges();
+    closeLoginModal();
+    await refreshUserQuota();
+    const next = state.pendingRouteAfterLogin || 'postbox';
+    state.pendingRouteAfterLogin = null;
+    await goToScreen(next);
+    showToast('Using Demo Mode (localStorage only).');
+  });
+
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.tap(btn.dataset.nav === 'create' ? 1.25 : 1.05);
+      goToScreen(btn.dataset.nav);
+    });
+  });
+
+  $('logout-btn').addEventListener('click', async () => {
+    sfx.tap(0.95);
+    await dataService.signOut();
+    await refreshUserQuota();
+    goToScreen('home');
+    showToast('Signed out.');
+  });
+  $('wall-empty-cta').addEventListener('click', () => goToScreen('create'));
+  $('load-more-btn').addEventListener('click', () =>
+    loadWall({ reset: false, onlyMine: state.screen === 'mycards' })
+  );
+
+  // Opened Card Modal Cover ↔ Inside toggle
+  $('card-flip-toggle-btn').addEventListener('click', () => {
+    sfx.cardOpen();
+    state.cardModalOpenSide = !state.cardModalOpenSide;
+    $('card-flip-inner').classList.toggle('is-open', state.cardModalOpenSide);
+  });
+  $('card-open-close-x').addEventListener('click', closeCardModal);
+  $('card-open-modal').addEventListener('click', (e) => {
+    if (e.target === $('card-open-modal')) closeCardModal();
+  });
+
+  // Report & Admin Hide & Delete
+  $('card-report-btn').addEventListener('click', () => {
+    if (!dataService.currentUser) {
+      closeCardModal();
+      openLoginModal();
+      return;
+    }
+    sfx.tap(1);
+    $('report-modal').classList.remove('hidden');
+  });
+  $('report-close-btn').addEventListener('click', () => $('report-modal').classList.add('hidden'));
+  document.querySelectorAll('.reason-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.tap(1.1);
+      state.selectedReportReason = btn.dataset.reason;
+      document.querySelectorAll('.reason-btn').forEach((b) =>
+        b.classList.toggle('active', b === btn)
+      );
+    });
+  });
+  $('report-submit-btn').addEventListener('click', async () => {
+    if (!state.openedCard) return;
+    try {
+      await dataService.reportCard(state.openedCard.id, state.selectedReportReason);
+      sfx.success();
+      $('report-modal').classList.add('hidden');
+      showToast('Report submitted. Thank you!');
+    } catch (err) {
+      sfx.error();
+      showToast(err.message || 'Already reported.');
+    }
+  });
+  $('card-admin-hide-btn').addEventListener('click', async () => {
+    if (!state.openedCard) return;
+    try {
+      const nextHidden = !state.openedCard.hidden;
+      await dataService.setCardHidden(state.openedCard.id, nextHidden);
+      closeCardModal();
+      await loadWall({ reset: true, onlyMine: state.screen === 'mycards' });
+      showToast(nextHidden ? 'Card hidden by admin.' : 'Card restored.');
+    } catch (err) {
+      showToast(err.message || 'Admin action failed.');
+    }
+  });
+  $('card-delete-btn').addEventListener('click', async () => {
+    if (!state.openedCard) return;
+    try {
+      await dataService.deleteCard(state.openedCard);
+      closeCardModal();
+      await refreshUserQuota();
+      await loadWall({ reset: true, onlyMine: state.screen === 'mycards' });
+      showToast('Card deleted.');
+    } catch (err) {
+      showToast(err.message || 'Could not delete card.');
+    }
+  });
+
+  // Wizard inputs
+  $('note-input').addEventListener('input', (e) => {
+    state.draft.note = e.target.value;
+    $('note-counter').textContent = `${e.target.value.length} / ${APP_CONFIG.maxNoteLength}`;
+    $('note-error').textContent = '';
+  });
+  $('author-input').addEventListener('input', (e) => {
+    state.draft.authorName = e.target.value;
+    $('author-counter').textContent = `${e.target.value.length} / ${APP_CONFIG.maxNameLength}`;
+    $('author-error').textContent = '';
+  });
+
+  $('preview-toggle-btn').addEventListener('click', () => {
+    sfx.cardOpen();
+    state.previewSide = state.previewSide === 'cover' ? 'inside' : 'cover';
+    const live = $('creator-live-card');
+    live.classList.remove('bounce');
+    void live.offsetWidth;
+    live.classList.add('bounce');
+    renderCreatorPreview();
+  });
+
+  // Always rectangle cards — no shape step needed
+
+  $('sticker-size-slider').addEventListener('input', (e) => {
+    const s = state.draft.stickers.find((item) => item.id === state.selectedStickerId);
+    if (!s) return;
+    s.scale = Number(e.target.value);
+    $('sticker-size-val').textContent = `${s.scale.toFixed(1)}×`;
+    const el = document.querySelector(`#creator-live-card [data-sticker-id="${s.id}"]`);
+    if (el) {
+      el.style.width = `${54 * s.scale}px`;
+      el.style.height = `${54 * s.scale}px`;
+    }
+  });
+  $('sticker-rotate-slider').addEventListener('input', (e) => {
+    const s = state.draft.stickers.find((item) => item.id === state.selectedStickerId);
+    if (!s) return;
+    s.rotate = Number(e.target.value);
+    $('sticker-rotate-val').textContent = `${s.rotate}°`;
+    const el = document.querySelector(`#creator-live-card [data-sticker-id="${s.id}"]`);
+    if (el) el.style.transform = `translate(-50%, -50%) rotate(${s.rotate}deg)`;
+  });
+  $('delete-sticker-btn').addEventListener('click', () => {
+    if (!state.selectedStickerId) return;
+    sfx.tap(0.8);
+    state.draft.stickers = state.draft.stickers.filter((s) => s.id !== state.selectedStickerId);
+    state.selectedStickerId = null;
+    renderCreatorPreview();
+  });
+
+  $('preview-bounce-btn').addEventListener('click', () => {
+    sfx.cardOpen();
+    state.previewSide = state.previewSide === 'cover' ? 'inside' : 'cover';
+    fx.confettiBurst(0.5, 0.35, 30);
+    const live = $('creator-live-card');
+    live.classList.remove('bounce');
+    void live.offsetWidth;
+    live.classList.add('bounce');
+    renderCreatorPreview();
+  });
+
+  $('wizard-back-btn').addEventListener('click', () => {
+    sfx.tap(0.95);
+    if (state.wizardStep === 1) goToScreen('postbox');
+    else setWizardStep(state.wizardStep - 1);
+  });
+  $('wizard-next-btn').addEventListener('click', () => {
+    if (state.wizardStep === 1 && !validateStep1()) return;
+    sfx.tap(1.2);
+    setWizardStep(state.wizardStep + 1);
+  });
+  $('wizard-post-btn').addEventListener('click', handleConfirmPost);
+
+  document.querySelectorAll('.step-seg').forEach((seg) => {
+    seg.addEventListener('click', () => {
+      const target = Number(seg.dataset.step);
+      if (target > 1 && !validateStep1()) return;
+      sfx.tap(1.05);
+      setWizardStep(target);
+    });
+  });
+}

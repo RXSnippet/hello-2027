@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1F1FC4" />
+    <title>Hello 2027 — New Year Celebration &amp; Greeting Wall</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Fredoka:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Kalam:wght@400;700&family=Lilita+One&family=Patrick+Hand&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Rubik:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <!-- DESKTOP GATE (> 480px): strictly "Please open on your phone." -->
+    <div id="desktop-gate" class="desktop-gate" role="alert">
+      <div class="halftone-dots dg-halftone" aria-hidden="true"></div>
+      <div class="dg-sticker" aria-hidden="true">
+        <svg viewBox="0 0 100 100">
+          <polygon points="50,3 61,20 80,10 77,30 97,35 83,50 97,65 77,70 80,90 61,80 50,97 39,80 20,90 23,70 3,65 17,50 3,35 23,30 20,10 39,20" fill="#FF5A2C" stroke="#FDF0D2" stroke-width="5" stroke-linejoin="round" />
+          <text x="50" y="57" text-anchor="middle" fill="#FDF0D2" font-family="Lilita One, sans-serif" font-size="22">2027</text>
+        </svg>
+      </div>
+      <span class="poster-pill dg-kicker"><span class="pill-dot" aria-hidden="true"></span>Hello 2027</span>
+      <h1 class="dg-msg">Please open on your phone.</h1>
+      <p class="dg-sub">Crafted exclusively for mobile screens (360–430px).</p>
+    </div>
+
+    <!-- MOBILE-ONLY EXPERIENCE (360–430px) -->
+    <div id="app" class="app-shell">
+      <!-- Flat Screen-Printed Layers (zero neon glows / zero blur) -->
+      <div class="ambient-mesh" aria-hidden="true">
+        <span class="orb orb-1"></span>
+        <span class="orb orb-2"></span>
+        <span class="orb orb-3"></span>
+      </div>
+      <canvas id="bg-stars-canvas" class="bg-stars-canvas" aria-hidden="true"></canvas>
+      <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+      <div id="balloon-layer" class="balloon-layer" aria-hidden="true"></div>
+      <div class="grain-layer" aria-hidden="true"></div>
+
+      <!-- Minimal Floating Top Bar -->
+      <header class="top-controls" aria-label="Quick controls">
+        <button id="demo-toggle-btn" class="glass-pill" type="button" aria-expanded="false">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="demo-pill-label">Demo</span>
+        </button>
+
+        <button
+          id="mute-btn"
+          class="glass-icon-btn"
+          type="button"
+          aria-label="Toggle sound effects"
+          aria-pressed="false"
+        >
+          <span id="mute-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </span>
+        </button>
+      </header>
+
+      <!-- Demo Mode Sheet -->
+      <div id="demo-panel" class="demo-panel hidden" role="dialog" aria-label="Demo Mode Controls">
+        <div class="demo-panel-head">
+          <div>
+            <strong>Demo Controls</strong>
+            <span class="demo-sub">localStorage only &middot; never writes to Firebase</span>
+          </div>
+          <button id="demo-close-btn" class="mini-close" type="button" aria-label="Close demo panel">×</button>
+        </div>
+        <div class="demo-actions">
+          <button id="demo-last10-btn" class="demo-chip" type="button">Last 10 seconds</button>
+          <button id="demo-celebrate-btn" class="demo-chip accent" type="button">Trigger 2027</button>
+          <button id="demo-skip-login-btn" class="demo-chip" type="button">Skip login</button>
+          <button id="demo-load12-btn" class="demo-chip" type="button">Load 12 cards</button>
+          <button id="demo-admin-toggle-btn" class="demo-chip" type="button">Admin: Off</button>
+          <button id="demo-reset-btn" class="demo-chip subtle" type="button">Reset demo</button>
+        </div>
+      </div>
+
+      <!-- Toast -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- ============ SCREEN 1 & 4: HOME (COUNTDOWN ON COBALT + SCROLL SECTION ON CREAM) ============ -->
+      <main id="screen-home" class="screen active">
+        <section class="hero-section">
+          <div class="halftone-dots hero-halftone" aria-hidden="true"></div>
+
+          <!-- Die-cut sticker: Pink Four-Point Sparkle -->
+          <div class="sticker-deco hero-sparkle anim-twinkle" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FF3D9A" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+            </svg>
+          </div>
+
+          <div id="countdown-badge" class="hero-eyebrow">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span>January 1, 2027 &bull; Local Time</span>
+          </div>
+
+          <!-- Die-cut sticker: Spiky Orange 2027 Starburst -->
+          <div class="sticker-deco hero-starburst anim-float" aria-hidden="true">
+            <svg viewBox="0 0 100 100">
+              <polygon points="50,3 61,20 80,10 77,30 97,35 83,50 97,65 77,70 80,90 61,80 50,97 39,80 20,90 23,70 3,65 17,50 3,35 23,30 20,10 39,20" fill="#FF5A2C" stroke="#FDF0D2" stroke-width="5" stroke-linejoin="round" />
+              <text x="50" y="57" text-anchor="middle" fill="#FDF0D2" font-family="Lilita One, sans-serif" font-size="22">2027</text>
+            </svg>
+          </div>
+
+          <div class="hero-heading-group">
+            <h1 class="hero-title">
+              <span class="tilt-word-a">Hello</span>
+              <em class="tilt-word-b">2027</em>
+            </h1>
+            <p class="hero-subtitle">A shared wall of wishes for the year ahead.</p>
+          </div>
+
+          <!-- Flat Poster Countdown Numerals -->
+          <div id="flip-clock" class="flip-clock" aria-label="Countdown to January 1, 2027">
+            <div class="flip-unit">
+              <div class="flip-card" data-unit="days">
+                <div class="flip-half flip-top"><span>00</span></div>
+                <div class="flip-half flip-bottom"><span>00</span></div>
+                <div class="flip-divider"></div>
+              </div>
+              <span class="flip-label">Days</span>
+            </div>
+            <div class="flip-unit">
+              <div class="flip-card" data-unit="hours">
+                <div class="flip-half flip-top"><span>00</span></div>
+                <div class="flip-half flip-bottom"><span>00</span></div>
+                <div class="flip-divider"></div>
+              </div>
+              <span class="flip-label">Hrs</span>
+            </div>
+            <div class="flip-unit">
+              <div class="flip-card" data-unit="minutes">
+                <div class="flip-half flip-top"><span>00</span></div>
+                <div class="flip-half flip-bottom"><span>00</span></div>
+                <div class="flip-divider"></div>
+              </div>
+              <span class="flip-label">Min</span>
+            </div>
+            <div class="flip-unit">
+              <div class="flip-card" data-unit="seconds">
+                <div class="flip-half flip-top"><span>00</span></div>
+                <div class="flip-half flip-bottom"><span>00</span></div>
+                <div class="flip-divider"></div>
+              </div>
+              <span class="flip-label">Sec</span>
+            </div>
+          </div>
+
+          <!-- Die-cut sticker: Wavy Teal Ribbon -->
+          <div class="sticker-deco hero-wave" aria-hidden="true">
+            <svg viewBox="0 0 160 32" fill="none">
+              <path d="M6 16 Q 26 4, 46 16 T 86 16 T 126 16 T 154 16" stroke="#FDF0D2" stroke-width="10" stroke-linecap="round" />
+              <path d="M6 16 Q 26 4, 46 16 T 86 16 T 126 16 T 154 16" stroke="#2FD0B5" stroke-width="5" stroke-linecap="round" />
+            </svg>
+          </div>
+
+          <!-- SCREEN 2: Final 10 Seconds Dramatic Orange Poster Flood -->
+          <div id="final-ten-overlay" class="final-ten hidden" aria-live="assertive">
+            <div class="final-ten-top">
+              <span class="poster-pill final-ten-badge">FINAL 10s</span>
+            </div>
+            <div class="final-ten-center">
+              <div class="sticker-deco f10-sparkle" aria-hidden="true">
+                <svg viewBox="0 0 64 64">
+                  <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FFD23F" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <div class="final-ten-kicker">Seconds to midnight</div>
+              <div id="final-ten-number" class="final-ten-number">10</div>
+              <div class="sticker-deco f10-burst" aria-hidden="true">
+                <svg viewBox="0 0 100 100">
+                  <polygon points="50,6 60,26 82,16 74,38 96,46 76,60 88,80 65,76 58,96 44,78 24,90 28,68 6,62 24,46 12,26 35,30" fill="#1F1FC4" stroke="#FDF0D2" stroke-width="5" stroke-linejoin="round" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Post-Midnight Replay Banner -->
+          <div id="midnight-banner" class="midnight-banner hidden">
+            <p class="midnight-banner-text">Welcome to 2027. Revisit the midnight celebration note anytime.</p>
+            <button id="reopen-popup-btn" class="btn btn-light btn-sm" type="button">View celebration note</button>
+          </div>
+
+          <button id="scroll-down-cta" class="scroll-hint" type="button" aria-label="Scroll down to send a greeting card">
+            <span>Scroll to send a card</span>
+            <span class="scroll-arrow" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+            </span>
+          </button>
+        </section>
+
+        <!-- SCREEN 4: SCROLL SECTION (Flat Cream Poster) -->
+        <section id="send-card-section" class="send-section">
+          <div class="halftone-ink send-halftone" aria-hidden="true"></div>
+
+          <div class="send-top-row">
+            <span class="poster-pill send-edition-pill">POSTER EDITION</span>
+          </div>
+
+          <div class="send-glass-card">
+            <!-- Wavy Orange Ribbon Sticker -->
+            <div class="sticker-deco send-wave" aria-hidden="true">
+              <svg viewBox="0 0 160 32" fill="none">
+                <path d="M6 16 Q 26 4, 46 16 T 86 16 T 126 16 T 154 16" stroke="#FDF0D2" stroke-width="10" stroke-linecap="round" />
+                <path d="M6 16 Q 26 4, 46 16 T 86 16 T 126 16 T 154 16" stroke="#FF5A2C" stroke-width="5" stroke-linecap="round" />
+              </svg>
+            </div>
+
+            <div class="mini-card-fan" aria-hidden="true">
+              <div class="fan-card fan-left">
+                <span>2027</span>
+              </div>
+              <div class="fan-card fan-center">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="3"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              </div>
+              <div class="fan-card fan-right">
+                <span>✦</span>
+              </div>
+            </div>
+
+            <h2 class="send-title">
+              <span class="tilt-word-a">Leave a wish</span>
+              <span>in the <em>2027 Post Box</em></span>
+            </h2>
+            <p class="send-copy">
+              Design a minimalist white or tinted cover, choose from four curated fonts, place stickers anywhere, and write a note on warm paper inside.
+            </p>
+
+            <!-- Die-cut sticker: Teal Four-Point Sparkle -->
+            <div class="sticker-deco send-sparkle" aria-hidden="true">
+              <svg viewBox="0 0 64 64">
+                <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#2FD0B5" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+              </svg>
+            </div>
+
+            <button id="send-card-btn" class="btn btn-primary btn-block" type="button">
+              Send your greeting card
+            </button>
+            <button id="browse-wall-btn" class="btn btn-ghost btn-block btn-sm" type="button">
+              Browse the card wall
+            </button>
+            <p class="privacy-caption">Email only &middot; No password &middot; Never displayed publicly</p>
+          </div>
+
+          <footer class="home-footer">
+            <span>Curated by <em>Rupam Sadhukhan</em></span>
+          </footer>
+        </section>
+      </main>
+
+      <!-- ============ SCREEN 6: GREETING CARD POST BOX (Flat Cream Poster) ============ -->
+      <main id="screen-postbox" class="screen">
+        <div class="postbox-page">
+          <section class="postbox-hero">
+            <div id="hero-postbox-svg" class="postbox-art" aria-hidden="true">
+              <svg viewBox="0 0 160 160" class="postbox-svg">
+                <!-- Post stand -->
+                <rect x="68" y="120" width="24" height="32" fill="#1B1B24" />
+                <!-- Main post box body with cream die-cut outline -->
+                <path d="M36 62 C36 28 124 28 124 62 L124 126 C124 130 120 134 116 134 L44 134 C40 134 36 130 36 126 Z" fill="#1F1FC4" stroke="#FDF0D2" stroke-width="6" />
+                <path d="M36 62 C36 28 124 28 124 62 L124 126 C124 130 120 134 116 134 L44 134 C40 134 36 130 36 126 Z" fill="none" stroke="#1B1B24" stroke-width="3.2" />
+                <!-- Letter slot -->
+                <rect x="50" y="62" width="60" height="12" rx="6" fill="#1B1B24" />
+                <!-- Peeking envelope -->
+                <g class="peeking-letter">
+                  <polygon points="60,65 100,65 96,46 64,46" fill="#FFF3B0" stroke="#1B1B24" stroke-width="2.5" stroke-linejoin="round" />
+                  <path d="M64 47 L80 57 L96 47" fill="none" stroke="#1B1B24" stroke-width="1.8" />
+                </g>
+                <!-- Hinged slot lip -->
+                <rect class="hero-box-flap" x="54" y="65" width="52" height="5.5" rx="2.75" fill="#FF5A2C" />
+                <!-- 2027 Stamp plate -->
+                <rect x="52" y="88" width="56" height="26" rx="7" fill="#FFD23F" stroke="#1B1B24" stroke-width="2.5" />
+                <text x="80" y="106" text-anchor="middle" fill="#1B1B24" font-family="Lilita One, sans-serif" font-size="16">2027</text>
+              </svg>
+            </div>
+
+            <div class="postbox-hero-info">
+              <h1 id="wall-heading" class="wall-heading">Post Box</h1>
+              <p id="wall-sub" class="wall-sub">Tap any cover to unfold its note</p>
+              <div class="wall-meta-row">
+                <span id="wall-count-pill" class="meta-chip">0 cards</span>
+                <span id="user-quota-pill" class="meta-chip gold hidden">0/3 yours</span>
+                <button id="logout-btn" class="text-chip hidden" type="button">Sign out</button>
+              </div>
+            </div>
+          </section>
+
+          <div id="wall-empty" class="wall-empty hidden">
+            <p id="wall-empty-text">No cards here yet. Be the first to send a wish for 2027.</p>
+            <button id="wall-empty-cta" class="btn btn-primary btn-sm" type="button">Create card</button>
+          </div>
+
+          <div id="card-wall" class="card-wall" aria-live="polite"></div>
+
+          <div id="wall-sentinel" class="wall-sentinel">
+            <button id="load-more-btn" class="btn btn-ghost btn-sm hidden" type="button">Load more</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- ============ SCREEN 7 & 8: CARD MAKER (Teal) & PREVIEW (Violet) ============ -->
+      <main id="screen-create" class="screen">
+        <div class="create-page">
+          <div class="wizard-top">
+            <div class="wizard-head-row">
+              <h1 class="wizard-title">Card Maker</h1>
+              <span id="wizard-quota-badge" class="meta-chip gold">0/3 used</span>
+            </div>
+
+            <div class="wizard-progress wizard-progress-4" aria-label="Card creation steps">
+              <button class="step-seg active" data-step="1" type="button" aria-label="Step 1"></button>
+              <button class="step-seg" data-step="2" type="button" aria-label="Step 2"></button>
+              <button class="step-seg" data-step="3" type="button" aria-label="Step 3"></button>
+              <button class="step-seg" data-step="4" type="button" aria-label="Step 4"></button>
+            </div>
+            <div id="wizard-step-label" class="wizard-step-label">Step 1 of 4 &middot; Write your note</div>
+          </div>
+
+          <!-- Live Preview Area (Steps 2–4) -->
+          <div id="creator-preview-wrap" class="creator-preview-wrap hidden">
+            <div class="preview-mode-bar">
+              <button id="preview-toggle-btn" class="preview-mode-pill" type="button">
+                <span id="preview-mode-label">Cover</span> &middot; Tap to flip
+              </button>
+            </div>
+            <div id="creator-live-card" class="creator-live-card"></div>
+            <p id="sticker-drag-hint" class="sticker-drag-hint hidden">
+              Drag stickers anywhere &middot; Pinch or slide to resize &middot; Max 20
+            </p>
+          </div>
+
+          <!-- Step 1: Write -->
+          <section id="wizard-step-1" class="wizard-panel active">
+            <div class="yellow-paper-editor">
+              <label for="note-input" class="paper-label">Happy 2027!</label>
+              <textarea
+                id="note-input"
+                rows="6"
+                maxlength="250"
+                placeholder="Write something warm for 2027..."
+              ></textarea>
+              <div class="char-row">
+                <span id="note-error" class="inline-error" role="alert"></span>
+                <span id="note-counter" class="char-count">0 / 250</span>
+              </div>
+
+              <div class="by-row">
+                <label for="author-input" class="by-prefix">by</label>
+                <input
+                  id="author-input"
+                  type="text"
+                  maxlength="30"
+                  placeholder="Your name"
+                  autocomplete="name"
+                />
+                <span id="author-counter" class="char-count">0 / 30</span>
+              </div>
+              <span id="author-error" class="inline-error" role="alert"></span>
+            </div>
+            <p class="step1-hint">
+              Your front cover automatically reads <strong>HAPPY NEW YEAR</strong> &amp; <strong>by [Your Name]</strong>.
+            </p>
+          </section>
+
+          <!-- Step 2: Cover Colour (Default Simple White) & 4 Fonts -->
+          <section id="wizard-step-2" class="wizard-panel">
+            <div class="panel-glass space-y">
+              <div>
+                <h2 class="panel-heading">Cover colour</h2>
+                <div id="cover-color-grid" class="swatch-grid"></div>
+              </div>
+
+              <div>
+                <h2 class="panel-heading">Font style (4 options)</h2>
+                <div id="font-style-grid" class="font-grid"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step 3: Stickers ONLY -->
+          <section id="wizard-step-3" class="wizard-panel">
+            <div id="sticker-controls" class="panel-glass sticker-controls hidden">
+              <div class="sticker-ctrl-head">
+                <span id="selected-sticker-label">Selected sticker</span>
+                <button id="delete-sticker-btn" class="danger-chip" type="button">Remove</button>
+              </div>
+              <label class="slider-row">
+                <span>Scale</span>
+                <input id="sticker-size-slider" type="range" min="0.55" max="2.1" step="0.05" value="1" />
+                <span id="sticker-size-val">1.0×</span>
+              </label>
+              <label class="slider-row">
+                <span>Angle</span>
+                <input id="sticker-rotate-slider" type="range" min="-180" max="180" step="2" value="0" />
+                <span id="sticker-rotate-val">0°</span>
+              </label>
+            </div>
+
+            <div class="panel-glass">
+              <div class="sticker-head-row">
+                <h2 class="panel-heading">Add stickers</h2>
+                <span id="sticker-count-pill" class="meta-chip">0 / 20</span>
+              </div>
+              <div id="sticker-picker-grid" class="sticker-picker-grid"></div>
+            </div>
+          </section>
+
+          <!-- Step 4: Preview (Violet Flood) -->
+          <section id="wizard-step-4" class="wizard-panel">
+            <div class="sticker-deco preview-sparkle" aria-hidden="true">
+              <svg viewBox="0 0 64 64">
+                <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FFD23F" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div class="panel-glass preview-note-box">
+              <p class="panel-tip">
+                Flip between <strong>Cover</strong> and <strong>Inside</strong> to inspect your finished card before dropping it in the Post Box.
+              </p>
+              <button id="preview-bounce-btn" class="btn btn-ghost btn-sm btn-block" type="button">
+                Flip &amp; preview bounce
+              </button>
+            </div>
+          </section>
+
+          <div class="wizard-nav">
+            <button id="wizard-back-btn" class="btn btn-ghost" type="button">Back</button>
+            <button id="wizard-next-btn" class="btn btn-primary" type="button">Continue</button>
+            <button id="wizard-post-btn" class="btn btn-gold hidden" type="button">Confirm and Post</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- ============ FLAT POSTER BOTTOM DOCK ============ -->
+      <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Primary mobile navigation">
+        <button class="nav-btn" type="button" data-nav="home">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+          <span>Home</span>
+        </button>
+
+        <button class="nav-btn nav-create-btn" type="button" data-nav="create" aria-label="Create Card">
+          <span class="create-orb" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span class="nav-create-text">Create</span>
+          </span>
+        </button>
+
+        <button class="nav-btn" type="button" data-nav="mycards">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="3"/><path d="m3 7 9 6 9-6"/></svg>
+          <span>My Cards</span>
+        </button>
+      </nav>
+
+      <!-- ============ SCREEN 3: CELEBRATION POP-UP (Cobalt Backdrop + Yellow Paper Card) ============ -->
+      <div id="celebration-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="celeb-title">
+        <div class="celebration-card">
+          <button id="celeb-close-x" class="modal-x" type="button" aria-label="Close celebration popup">×</button>
+
+          <!-- Sticker 1: POW! Yellow Starburst -->
+          <div class="sticker-deco celeb-pow" aria-hidden="true">
+            <svg viewBox="0 0 100 100">
+              <polygon points="50,4 61,22 82,12 76,34 96,42 78,56 90,78 68,74 60,96 44,78 24,90 28,68 6,62 24,46 12,26 35,30" fill="#FFD23F" stroke="#FDF0D2" stroke-width="5" stroke-linejoin="round" />
+              <text x="50" y="56" text-anchor="middle" fill="#1B1B24" font-family="Lilita One, sans-serif" font-size="18">POW!</text>
+            </svg>
+          </div>
+
+          <!-- Sticker 2: Pink Sparkle -->
+          <div class="sticker-deco celeb-sparkle" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FF3D9A" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+            </svg>
+          </div>
+
+          <span class="celeb-eyebrow">MIDNIGHT 2027</span>
+          <h2 id="celeb-title" class="celeb-title">Happy New Year <em>2027</em></h2>
+
+          <div class="celeb-note-paper">
+            <p id="celeb-note-text"></p>
+            <p class="celeb-signature">by Rupam Sadhukhan</p>
+          </div>
+
+          <div class="celeb-actions">
+            <button id="celeb-close-btn" class="btn btn-primary btn-block" type="button">Scroll down</button>
+            <button id="celeb-fireworks-btn" class="btn btn-ghost btn-block btn-sm" type="button">Replay Fireworks</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 5: EMAIL-ONLY LOGIN (Periwinkle Poster Flood) ============ -->
+      <div id="login-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
+        <div class="login-sheet">
+          <button id="login-close-btn" class="modal-x" type="button" aria-label="Close login">×</button>
+
+          <!-- Sticker: Tilted Yellow Die-Cut Envelope -->
+          <div class="sticker-deco login-envelope" aria-hidden="true">
+            <svg viewBox="0 0 80 60">
+              <rect x="4" y="4" width="72" height="52" rx="8" fill="#FFD23F" stroke="#FDF0D2" stroke-width="5" />
+              <rect x="4" y="4" width="72" height="52" rx="8" fill="none" stroke="#1B1B24" stroke-width="2.5" />
+              <path d="M8 10 L40 34 L72 10" fill="none" stroke="#1B1B24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+
+          <span class="sheet-eyebrow">Email-only sign in</span>
+          <h2 id="login-title" class="login-title">Join the 2027 Wall</h2>
+          <p class="login-sub">
+            No password required. Post up to <strong>3 cards</strong> per email. Your email is never shown publicly.
+          </p>
+          <form id="login-form" novalidate>
+            <label for="login-email-input" class="input-label">Email address</label>
+            <div class="input-with-icon">
+              <svg class="input-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <input
+                id="login-email-input"
+                class="text-input"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                placeholder="name@example.com"
+                required
+              />
+            </div>
+            <p id="login-error" class="inline-error" role="alert"></p>
+            <button id="login-submit-btn" class="btn btn-primary btn-block" type="submit">
+              Enter Post Box
+            </button>
+            <p id="login-status-msg" class="login-status hidden"></p>
+          </form>
+          <button id="login-demo-skip-btn" class="btn-link" type="button">
+            Continue in Demo Mode
+          </button>
+
+          <!-- Bottom-right Pink Sparkle Sticker -->
+          <div class="sticker-deco login-sparkle" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FF3D9A" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 10: OPENED CARD (Pink Poster Flood + 3D Book-Flip) ============ -->
+      <div id="card-open-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Opened greeting card">
+        <div class="card-open-stage">
+          <div class="stage-top-bar">
+            <button id="card-flip-toggle-btn" class="glass-pill flip-btn" type="button">Close / Open card</button>
+            <button id="card-open-close-x" class="modal-x stage-x" type="button" aria-label="Close card">×</button>
+          </div>
+
+          <div class="book-scene">
+            <div class="sticker-deco open-sparkle" aria-hidden="true">
+              <svg viewBox="0 0 64 64">
+                <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#2FD0B5" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div id="card-flip-inner" class="book-card">
+              <!-- Stationary RIGHT inside page (flat paper-yellow note card) -->
+              <div class="book-right-page">
+                <div id="card-open-inside" class="book-inside-host"></div>
+                <div class="book-gutter-shadow" aria-hidden="true"></div>
+                <div class="book-page-edges" aria-hidden="true"></div>
+              </div>
+
+              <!-- Hinged LEFT-SPINE FRONT COVER -->
+              <div class="book-front-leaf">
+                <div id="card-open-cover" class="book-leaf-face book-leaf-front"></div>
+                <div class="book-leaf-face book-leaf-back">
+                  <div class="inner-left-deco">
+                    <span class="il-year">2027</span>
+                    <span class="il-line"></span>
+                    <span class="il-text">Wishing you a joyful new year</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-open-meta">
+            <span id="card-open-author" class="meta-chip"></span>
+            <span id="card-open-shape" class="meta-chip"></span>
+          </div>
+
+          <div class="card-open-actions">
+            <button id="card-report-btn" class="action-pill" type="button">Report</button>
+            <button id="card-admin-hide-btn" class="action-pill danger hidden" type="button">Hide card</button>
+            <button id="card-delete-btn" class="action-pill subtle hidden" type="button">Delete</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ REPORT MODAL ============ -->
+      <div id="report-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="report-title">
+        <div class="login-sheet report-sheet">
+          <button id="report-close-btn" class="modal-x" type="button" aria-label="Close report dialog">×</button>
+          <h2 id="report-title" class="login-title">Report card</h2>
+          <p class="login-sub">Help keep the 2027 wall kind and welcoming.</p>
+          <div class="report-reasons">
+            <button class="reason-btn active" type="button" data-reason="Inappropriate language">Inappropriate language</button>
+            <button class="reason-btn" type="button" data-reason="Spam or scam">Spam or scam</button>
+            <button class="reason-btn" type="button" data-reason="Harassment or unkind">Harassment or unkind</button>
+          </div>
+          <button id="report-submit-btn" class="btn btn-primary btn-block" type="button">Submit report</button>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 9: POSTING ANIMATION (Cobalt Flood + Orange Poster Post Box) ============ -->
+      <div id="post-anim-overlay" class="post-anim-overlay hidden" aria-live="polite">
+        <div class="post-stage">
+          <span class="poster-pill post-top-badge">POSTING...</span>
+
+          <!-- Crisp flat expanding ring on thud -->
+          <div id="post-shockwave" class="post-shockwave" aria-hidden="true"></div>
+
+          <!-- Flat Screen-Printed Orange Post Box -->
+          <div id="anim-postbox" class="real-postbox-stage">
+            <div class="rpb-dome">
+              <span class="rpb-dome-shine"></span>
+            </div>
+            <div class="rpb-lip"></div>
+            <div class="rpb-body">
+              <span class="rpb-spec"></span>
+
+              <div class="rpb-slot-housing">
+                <div id="rpb-slot-glow" class="rpb-slot-glow"></div>
+                <div class="rpb-slot-cavity"></div>
+                <div class="rpb-slot-clip">
+                  <div id="flying-envelope" class="real-envelope">
+                    <div class="re-paper">
+                      <div class="re-lines"></div>
+                    </div>
+                    <div class="re-flap"></div>
+                    <div class="re-wax-seal">27</div>
+                  </div>
+                </div>
+                <div id="anim-flap" class="rpb-brass-flap">
+                  <span class="rpb-flap-handle"></span>
+                </div>
+              </div>
+
+              <div class="rpb-plate">
+                <span class="rpb-rivet tl"></span>
+                <span class="rpb-rivet tr"></span>
+                <span class="rpb-rivet bl"></span>
+                <span class="rpb-rivet br"></span>
+                <span class="rpb-plate-year">POSTED!</span>
+                <span class="rpb-plate-sub">2027</span>
+              </div>
+
+              <div class="rpb-door">
+                <span class="rpb-keyhole"></span>
+              </div>
+            </div>
+            <div class="rpb-base"></div>
+            <div class="rpb-shadow"></div>
+          </div>
+
+          <div id="posted-banner" class="posted-banner hidden">
+            <strong>Dropped in the box!</strong>
+            <span>Your 2027 greeting card is sealed and delivered.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
