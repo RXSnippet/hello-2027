@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateDemoAdminLabel();
 
   if (urlDemo) {
-    startLast10Demo();
+    openDemoPanel(true);
   } else if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
     state.hasCelebrated = true;
     showCelebrationPopup(false);
@@ -131,7 +131,7 @@ function updateMuteUI() {
 
 function updateModeBadges() {
   const pill = $('demo-pill-label');
-  if (pill) pill.textContent = 'Demo';
+  if (pill) pill.textContent = dataService.isDemo() ? 'Demo' : 'Live';
 }
 
 function updateDemoAdminLabel() {
@@ -347,6 +347,7 @@ function tickClock() {
 
 function startLast10Demo() {
   sfx.tap(1.15);
+  dataService.enableDemoMode();
   state.demoActive = true;
   state.hasCelebrated = false;
   state.lastTickSec = null;
@@ -357,18 +358,6 @@ function startLast10Demo() {
   updateModeBadges();
   updateLockUI();
   goToScreen('home');
-  tickClock();
-}
-
-function stopLast10Demo() {
-  sfx.tap(0.95);
-  state.demoActive = false;
-  state.demoTargetMs = null;
-  state.lastTickSec = null;
-  state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
-  $('final-ten-overlay').classList.add('hidden');
-  updateModeBadges();
-  updateLockUI();
   tickClock();
 }
 
@@ -950,42 +939,8 @@ async function handleConfirmPost() {
 /* ============================================================================
    EVENTS
    ============================================================================ */
-function setupInteractiveStickers() {
-  const pitches = [1.0, 1.15, 1.28, 1.4, 0.92, 1.5];
-  document.querySelectorAll('.sticker-deco').forEach((el, idx) => {
-    el.setAttribute('role', 'button');
-    el.setAttribute('tabindex', '0');
-    el.setAttribute('aria-label', 'Bounce sticker');
-    el.removeAttribute('aria-hidden');
-
-    const trigger = (e) => {
-      e.stopPropagation();
-      sfx.tap(pitches[idx % pitches.length]);
-      el.classList.remove('is-bouncing');
-      void el.offsetWidth;
-      el.classList.add('is-bouncing');
-      const rect = el.getBoundingClientRect();
-      if (fx && rect.width > 0) {
-        const nx = (rect.left + rect.width / 2) / window.innerWidth;
-        const ny = (rect.top + rect.height / 2) / window.innerHeight;
-        fx.confettiBurst(nx, ny, 10);
-      }
-      setTimeout(() => el.classList.remove('is-bouncing'), 560);
-    };
-
-    el.addEventListener('click', trigger);
-    el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        trigger(e);
-      }
-    });
-  });
-}
-
 function bindEvents() {
   setupStickerGestureListeners();
-  setupInteractiveStickers();
 
   $('mute-btn').addEventListener('click', () => {
     sfx.toggleMute();
@@ -996,24 +951,21 @@ function bindEvents() {
     sfx.tap(1.15);
     openDemoPanel($('demo-panel').classList.contains('hidden'));
   });
-  $('demo-close-btn')?.addEventListener('click', () => openDemoPanel(false));
-  $('demo-last10-btn')?.addEventListener('click', () => {
-    dataService.enableDemoMode();
-    startLast10Demo();
-  });
+  $('demo-close-btn').addEventListener('click', () => openDemoPanel(false));
 
-  $('demo-celebrate-btn')?.addEventListener('click', () => {
+  $('demo-last10-btn').addEventListener('click', startLast10Demo);
+
+  $('demo-celebrate-btn').addEventListener('click', () => {
     openDemoPanel(false);
     state.demoActive = true;
     state.hasCelebrated = true;
-    $('midnight-banner').classList.remove('hidden');
     updateLockUI();
+    $('midnight-banner').classList.remove('hidden');
     showCelebrationPopup(true);
   });
 
-  $('demo-skip-login-btn')?.addEventListener('click', async () => {
+  $('demo-skip-login-btn').addEventListener('click', async () => {
     sfx.success();
-    dataService.enableDemoMode();
     dataService.skipDemoLogin();
     state.demoActive = true;
     updateModeBadges();
@@ -1023,18 +975,28 @@ function bindEvents() {
     showToast('Demo mode active (localStorage only).');
   });
 
-  $('demo-admin-toggle-btn')?.addEventListener('click', async () => {
+  $('demo-load12-btn').addEventListener('click', async () => {
+    sfx.tap(1.2);
+    dataService.enableDemoMode();
+    dataService.loadSample12Cards();
+    state.demoActive = true;
+    updateModeBadges();
+    updateLockUI();
+    openDemoPanel(false);
+    await goToScreen('postbox');
+    showToast('Loaded 12 sticker cards!');
+  });
+
+  $('demo-admin-toggle-btn').addEventListener('click', async () => {
     sfx.tap(1.1);
     dataService.enableDemoMode();
     dataService.toggleDemoAdmin();
-    state.demoActive = true;
     updateDemoAdminLabel();
-    updateLockUI();
     showToast(`Demo Admin ${dataService.demoAdmin ? 'ON' : 'OFF'}`);
     if (state.screen === 'postbox') await loadWall({ reset: true, onlyMine: false });
   });
 
-  $('demo-reset-btn')?.addEventListener('click', async () => {
+  $('demo-reset-btn').addEventListener('click', async () => {
     sfx.tap(0.95);
     dataService.resetDemoData();
     state.demoActive = false;
@@ -1046,7 +1008,6 @@ function bindEvents() {
     $('celebration-modal').classList.add('hidden');
     $('final-ten-overlay').classList.add('hidden');
     openDemoPanel(false);
-    updateDemoAdminLabel();
     updateModeBadges();
     updateLockUI();
     await refreshUserQuota();
