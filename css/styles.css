@@ -1132,7 +1132,7 @@ button {
 }
 
 .scroll-hint.is-locked {
-  background: var(--paper-yellow);
+  background: var(--teal);
   color: var(--ink);
 }
 

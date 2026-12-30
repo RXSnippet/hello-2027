@@ -46,9 +46,9 @@
 
       <!-- Minimal Floating Top Bar -->
       <header class="top-controls" aria-label="Quick controls">
-        <button id="demo-toggle-btn" class="glass-pill" type="button" aria-label="Preview final 10 seconds countdown">
+        <button id="demo-toggle-btn" class="glass-pill" type="button" aria-expanded="false">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="demo-pill-label">Last 10s</span>
+          <span id="demo-pill-label">Demo</span>
         </button>
 
         <button
@@ -64,17 +64,21 @@
         </button>
       </header>
 
-      <!-- Demo Mode Panel (Last 10s only) -->
-      <div id="demo-panel" class="demo-panel hidden" role="dialog" aria-label="Last 10 seconds demo">
+      <!-- Demo Mode Sheet -->
+      <div id="demo-panel" class="demo-panel hidden" role="dialog" aria-label="Demo Mode Controls">
         <div class="demo-panel-head">
           <div>
-            <strong>Countdown Demo</strong>
-            <span class="demo-sub">Local preview only &middot; never touches live data</span>
+            <strong>Demo Controls</strong>
+            <span class="demo-sub">localStorage only &middot; never writes to Firebase</span>
           </div>
           <button id="demo-close-btn" class="mini-close" type="button" aria-label="Close demo panel">×</button>
         </div>
         <div class="demo-actions">
-          <button id="demo-last10-btn" class="demo-chip accent" type="button">Last 10 seconds</button>
+          <button id="demo-last10-btn" class="demo-chip" type="button">10s</button>
+          <button id="demo-celebrate-btn" class="demo-chip accent" type="button">Trigger 2027</button>
+          <button id="demo-skip-login-btn" class="demo-chip" type="button">Skip login</button>
+          <button id="demo-admin-toggle-btn" class="demo-chip" type="button">Admin: Off</button>
+          <button id="demo-reset-btn" class="demo-chip subtle" type="button">Reset demo</button>
         </div>
       </div>
 

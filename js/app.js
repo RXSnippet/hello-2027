@@ -131,7 +131,7 @@ function updateMuteUI() {
 
 function updateModeBadges() {
   const pill = $('demo-pill-label');
-  if (pill) pill.textContent = state.demoTargetMs ? 'Back' : 'Last 10s';
+  if (pill) pill.textContent = 'Demo';
 }
 
 function updateDemoAdminLabel() {
@@ -993,11 +993,67 @@ function bindEvents() {
   });
 
   $('demo-toggle-btn').addEventListener('click', () => {
-    if (state.demoTargetMs) stopLast10Demo();
-    else startLast10Demo();
+    sfx.tap(1.15);
+    openDemoPanel($('demo-panel').classList.contains('hidden'));
   });
   $('demo-close-btn')?.addEventListener('click', () => openDemoPanel(false));
-  $('demo-last10-btn')?.addEventListener('click', startLast10Demo);
+  $('demo-last10-btn')?.addEventListener('click', () => {
+    dataService.enableDemoMode();
+    startLast10Demo();
+  });
+
+  $('demo-celebrate-btn')?.addEventListener('click', () => {
+    openDemoPanel(false);
+    state.demoActive = true;
+    state.hasCelebrated = true;
+    $('midnight-banner').classList.remove('hidden');
+    updateLockUI();
+    showCelebrationPopup(true);
+  });
+
+  $('demo-skip-login-btn')?.addEventListener('click', async () => {
+    sfx.success();
+    dataService.enableDemoMode();
+    dataService.skipDemoLogin();
+    state.demoActive = true;
+    updateModeBadges();
+    updateLockUI();
+    openDemoPanel(false);
+    await goToScreen('postbox');
+    showToast('Demo mode active (localStorage only).');
+  });
+
+  $('demo-admin-toggle-btn')?.addEventListener('click', async () => {
+    sfx.tap(1.1);
+    dataService.enableDemoMode();
+    dataService.toggleDemoAdmin();
+    state.demoActive = true;
+    updateDemoAdminLabel();
+    updateLockUI();
+    showToast(`Demo Admin ${dataService.demoAdmin ? 'ON' : 'OFF'}`);
+    if (state.screen === 'postbox') await loadWall({ reset: true, onlyMine: false });
+  });
+
+  $('demo-reset-btn')?.addEventListener('click', async () => {
+    sfx.tap(0.95);
+    dataService.resetDemoData();
+    state.demoActive = false;
+    state.demoTargetMs = null;
+    state.hasCelebrated = false;
+    state.lastTickSec = null;
+    state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
+    $('midnight-banner').classList.add('hidden');
+    $('celebration-modal').classList.add('hidden');
+    $('final-ten-overlay').classList.add('hidden');
+    openDemoPanel(false);
+    updateDemoAdminLabel();
+    updateModeBadges();
+    updateLockUI();
+    await refreshUserQuota();
+    await goToScreen('home');
+    tickClock();
+    showToast('Demo data reset!');
+  });
 
   $('scroll-down-cta').addEventListener('click', () => {
     if (!isWallUnlocked()) {
