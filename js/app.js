@@ -20,6 +20,7 @@ const STEP_LABELS = [
 
 const NEW_YEAR_TARGET_MS = Date.UTC(2026, 11, 31, 18, 30, 0, 0); // 2027-01-01 00:00:00 IST (+05:30)
 const LOCK_MESSAGE = 'Locked until 12:00 AM IST, 1st January 2027.';
+const INTRO_SEEN_KEY = 'hello2027_intro_seen_v1';
 
 const LOCK_ICON_SVG =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
@@ -36,6 +37,9 @@ const state = {
   syncedBaseServerMs: 0,
   syncedBasePerfMs: 0,
   hasCelebrated: false,
+  introActive: false,
+  introNoteShown: false,
+  introTimer: null,
   lastTickSec: null,
   lastClockValues: { days: '', hours: '', minutes: '', seconds: '' },
   pendingRouteAfterLogin: null,
@@ -163,6 +167,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       await refreshUserQuota();
     }
     await goToScreen('postbox');
+    if (!hasSeenFirstVisitIntro()) {
+      startFirstVisitIntro();
+    }
   } else {
     updateLockUI();
     tickClock();
@@ -607,7 +614,76 @@ function updateFlipUnit(unit, val) {
   card.classList.add('is-flipping');
 }
 
+function hasSeenFirstVisitIntro() {
+  try {
+    return localStorage.getItem(INTRO_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markFirstVisitIntroSeen() {
+  try {
+    localStorage.setItem(INTRO_SEEN_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+function finishFirstVisitIntro() {
+  if (!state.introActive) return;
+  clearInterval(state.introTimer);
+  state.introTimer = null;
+  state.introActive = false;
+  state.introNoteShown = true;
+  markFirstVisitIntroSeen();
+  $('intro-skip-btn')?.classList.add('hidden');
+  $('final-ten-overlay')?.classList.add('hidden');
+  showCelebrationPopup(true);
+}
+
+function startFirstVisitIntro() {
+  if (state.introActive) return;
+  state.introActive = true;
+  let remaining = 10;
+
+  const overlay = $('final-ten-overlay');
+  const badge = $('final-ten-badge');
+  const kicker = $('final-ten-kicker');
+  const numEl = $('final-ten-number');
+  const skipBtn = $('intro-skip-btn');
+
+  if (badge) badge.textContent = 'WELCOME TO 2027';
+  if (kicker) kicker.textContent = 'Starting celebration in';
+  if (numEl) {
+    numEl.textContent = String(remaining);
+    numEl.classList.remove('pulse');
+    void numEl.offsetWidth;
+    numEl.classList.add('pulse');
+  }
+  if (skipBtn) skipBtn.classList.remove('hidden');
+  if (overlay) overlay.classList.remove('hidden');
+  sfx.tick(remaining);
+
+  clearInterval(state.introTimer);
+  state.introTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      finishFirstVisitIntro();
+      return;
+    }
+    if (numEl) {
+      numEl.textContent = String(remaining);
+      numEl.classList.remove('pulse');
+      void numEl.offsetWidth;
+      numEl.classList.add('pulse');
+    }
+    sfx.tick(remaining);
+  }, 1000);
+}
+
 function tickClock() {
+  if (state.introActive) return;
   const nowMs = getSyncedNow();
   const diff = NEW_YEAR_TARGET_MS - nowMs;
 
@@ -704,7 +780,7 @@ async function handleLoginSubmit(e) {
       } catch {
         alreadyWelcomed = false;
       }
-      if (!alreadyWelcomed) {
+      if (!alreadyWelcomed && !state.introNoteShown) {
         try {
           if (uid) localStorage.setItem(welcomeKey, '1');
         } catch {
@@ -713,6 +789,13 @@ async function handleLoginSubmit(e) {
         state.hasCelebrated = true;
         showCelebrationPopup(true);
       } else {
+        if (!alreadyWelcomed && uid) {
+          try {
+            localStorage.setItem(welcomeKey, '1');
+          } catch {
+            // ignore
+          }
+        }
         showToast(`Signed in! Your ID: ${res.user?.publicId || 'ready'}`);
       }
     } else {
@@ -1718,6 +1801,11 @@ async function handleConfirmPost() {
    ============================================================================ */
 function bindEvents() {
   setupStickerGestureListeners();
+
+  $('intro-skip-btn')?.addEventListener('click', () => {
+    sfx.tap(1.1);
+    finishFirstVisitIntro();
+  });
 
   $('top-home-btn')?.addEventListener('click', () => {
     sfx.tap(0.98);

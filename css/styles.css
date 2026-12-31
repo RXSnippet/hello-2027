@@ -989,7 +989,7 @@ button {
 .final-ten {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: 115;
   background: var(--orange);
   color: var(--ink);
   display: flex;
@@ -1051,6 +1051,31 @@ button {
 
 .final-ten-number.pulse {
   animation: popTen 320ms var(--ease-squash);
+}
+
+.intro-skip-btn {
+  margin-top: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 24px;
+  background: var(--cream);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 9999px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: transform 180ms var(--ease-squash), box-shadow 180ms ease;
+}
+
+.intro-skip-btn:active {
+  transform: translate(2px, 2px) scale(0.95);
+  box-shadow: 1px 1px 0px var(--ink);
 }
 
 @keyframes popTen {
