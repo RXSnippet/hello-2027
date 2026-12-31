@@ -26,6 +26,8 @@ const LOCK_ICON_SVG =
 const ARROW_DOWN_SVG =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>';
 
+const ACTIVE_MAIL_LIMIT = 3; // Newest 3 stay active in the Red Post Box; older mails move to Drafts
+
 const state = {
   screen: 'home',
   wizardStep: 1,
@@ -48,8 +50,9 @@ const state = {
   userCardCount: 0,
   likedCardIds: new Set(),
   inboxData: { received: [], sent: [] },
+  envFolder: 'active', // 'active' | 'drafts'
   envIndex: 0,
-  envState: 'sealed', // 'sealed' | 'opening' | 'revealed'
+  envState: 'sealed', // 'sealed' | 'opening' | 'sliding' | 'revealed'
   selectedStickerId: null,
   draft: defaultDraft(),
 };
@@ -603,40 +606,70 @@ async function loadInbox() {
   }
 }
 
+function getActiveMails() {
+  return state.inboxData.received.slice(0, ACTIVE_MAIL_LIMIT);
+}
+
+function getDraftMails() {
+  return state.inboxData.received.slice(ACTIVE_MAIL_LIMIT);
+}
+
+function getCurrentFolderMails() {
+  return state.envFolder === 'drafts' ? getDraftMails() : getActiveMails();
+}
+
 function updatePostBoxState() {
-  const count = state.inboxData.received.length;
+  const activeCount = getActiveMails().length;
+  const draftCount = getDraftMails().length;
+  const totalCount = activeCount + draftCount;
   const btn = $('inbox-postbox-btn');
   const badge = $('inbox-mail-badge');
   const hint = $('inbox-mail-hint');
   if (!btn || !badge || !hint) return;
 
-  const level = count >= 2 ? '2' : count === 1 ? '1' : '0';
+  const level = activeCount >= 2 ? '2' : activeCount === 1 ? '1' : '0';
   btn.dataset.mailLevel = level;
   btn.setAttribute(
     'aria-label',
-    count > 0 ? `Open ${count} greeting card${count === 1 ? '' : 's'} in your red post box` : 'Empty red post box'
+    totalCount > 0 ? `Open ${totalCount} greeting card${totalCount === 1 ? '' : 's'} in your red post box` : 'Empty red post box'
   );
 
-  badge.textContent = String(count);
-  badge.classList.toggle('hidden', count === 0);
+  badge.textContent = String(activeCount);
+  badge.classList.toggle('hidden', activeCount === 0);
 
-  if (count === 0) {
+  if (totalCount === 0) {
     hint.textContent = 'No mail yet · share your ID with friends!';
-  } else if (count === 1) {
+  } else if (activeCount === 1 && draftCount === 0) {
     hint.textContent = 'You got 1 mail! Tap the post box to open it';
+  } else if (draftCount > 0) {
+    hint.textContent = `${activeCount} new · ${draftCount} in Drafts · tap post box!`;
   } else {
-    hint.textContent = `You got ${count} mails! Tap the post box to open them`;
+    hint.textContent = `You got ${activeCount} mails! Tap the post box to open them`;
   }
 }
 
+let envSlideTimer = null;
 let envRevealTimer = null;
 
-function openEnvelopeModal(index = 0) {
-  const list = state.inboxData.received;
-  if (!list.length) {
+function clearEnvTimers() {
+  clearTimeout(envSlideTimer);
+  clearTimeout(envRevealTimer);
+}
+
+function openEnvelopeModal(index = 0, folder = 'active') {
+  const activeList = getActiveMails();
+  const draftList = getDraftMails();
+  if (!activeList.length && !draftList.length) {
     sfx.error();
     showToast('No mail yet. Share your unique ID with friends!');
     return;
+  }
+
+  state.envFolder = folder;
+  let list = getCurrentFolderMails();
+  if (!list.length) {
+    state.envFolder = state.envFolder === 'drafts' ? 'active' : 'drafts';
+    list = getCurrentFolderMails();
   }
   state.envIndex = ((index % list.length) + list.length) % list.length;
   renderCurrentEnvelope();
@@ -645,19 +678,42 @@ function openEnvelopeModal(index = 0) {
 }
 
 function renderCurrentEnvelope() {
-  clearTimeout(envRevealTimer);
-  const list = state.inboxData.received;
+  clearEnvTimers();
+  const draftCount = getDraftMails().length;
+  const activeCount = getActiveMails().length;
+  const list = getCurrentFolderMails();
   const card = list[state.envIndex];
+
+  // Top-left Drafts / Mail toggle button inside the post box modal
+  const draftsBtn = $('env-drafts-btn');
+  if (draftsBtn) {
+    if (state.envFolder === 'drafts') {
+      draftsBtn.innerHTML = `← Mail (${activeCount})`;
+      draftsBtn.classList.add('active');
+    } else {
+      draftsBtn.innerHTML = `Drafts (<span id="env-drafts-count">${draftCount}</span>)`;
+      draftsBtn.classList.remove('active');
+    }
+  }
+
   if (!card) return;
 
   state.envState = 'sealed';
   const actor = $('env-actor');
-  actor.classList.remove('is-opening', 'is-revealed');
+  const stageCard = $('env-stage-card');
+  actor.classList.remove('is-opening', 'is-sliding', 'is-leaving');
+  stageCard.classList.add('hidden');
+  stageCard.classList.remove('is-shown');
 
   const coverHost = $('env-card-cover-host');
+  const stageHost = $('env-stage-card-host');
   coverHost.textContent = '';
+  stageHost.textContent = '';
   coverHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
+  stageHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
 
+  $('env-from-folder-label').textContent =
+    state.envFolder === 'drafts' ? 'From (Draft)' : 'From';
   $('env-from-name').textContent = card.authorName || 'Friend';
   $('env-from-id').textContent = card.authorPublicId || 'NY27-GUEST';
 
@@ -687,29 +743,48 @@ function triggerEnvelopeOpen() {
   sfx.cardOpen();
 
   const actor = $('env-actor');
-  actor.classList.add('is-opening');
+  const stageCard = $('env-stage-card');
   $('env-action-hint').textContent = 'Opening envelope...';
 
+  // Stage 2: Pop wax seal & swing top flap open cleanly
+  actor.classList.add('is-opening');
+
+  // Stage 3: Smoothly glide card cover straight UP out of the clipped pocket
+  envSlideTimer = setTimeout(() => {
+    state.envState = 'sliding';
+    actor.classList.add('is-sliding');
+  }, 320);
+
+  // Stage 4: Drop envelope away & settle standalone Card Cover dead center!
   envRevealTimer = setTimeout(() => {
-    actor.classList.add('is-revealed');
+    actor.classList.add('is-leaving');
+    stageCard.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      stageCard.classList.add('is-shown');
+    });
     state.envState = 'revealed';
     $('env-action-hint').textContent = 'Tap the card to open & read the note';
-    fx.confettiBurst(0.5, 0.35, 22);
-  }, 660);
+    fx.confettiBurst(0.5, 0.36, 22);
+  }, 980);
 }
 
 function openRevealedCardNote() {
-  const card = state.inboxData.received[state.envIndex];
+  const card = getCurrentFolderMails()[state.envIndex];
   if (!card || state.envState !== 'revealed') return;
   closeEnvelopeModal();
   openCardModal(card);
 }
 
 function closeEnvelopeModal() {
-  clearTimeout(envRevealTimer);
+  clearEnvTimers();
   $('envelope-modal').classList.add('hidden');
   const actor = $('env-actor');
-  if (actor) actor.classList.remove('is-opening', 'is-revealed');
+  const stageCard = $('env-stage-card');
+  if (actor) actor.classList.remove('is-opening', 'is-sliding', 'is-leaving');
+  if (stageCard) {
+    stageCard.classList.add('hidden');
+    stageCard.classList.remove('is-shown');
+  }
   state.envState = 'sealed';
 }
 
@@ -765,7 +840,6 @@ function openCardModal(card) {
   const isOwner = dataService.currentUser && card.authorId === dataService.currentUser.uid;
   const isAdmin = dataService.isAdmin;
   $('card-report-btn').classList.toggle('hidden', Boolean(isOwner) || card.visibility === 'private');
-  $('card-delete-btn').classList.toggle('hidden', !isOwner && !isAdmin);
   $('card-admin-hide-btn').classList.toggle('hidden', !isAdmin || card.visibility === 'private');
   $('card-admin-hide-btn').textContent = card.hidden ? 'Unhide card' : 'Hide card';
 
@@ -1386,20 +1460,34 @@ function bindEvents() {
       showToast(`Your ID is ${id}`);
     }
   });
-  $('inbox-postbox-btn').addEventListener('click', () => openEnvelopeModal(0));
+  $('inbox-postbox-btn').addEventListener('click', () => openEnvelopeModal(0, 'active'));
   $('env-open-trigger').addEventListener('click', triggerEnvelopeOpen);
   $('env-revealed-card').addEventListener('click', openRevealedCardNote);
+  $('env-stage-card').addEventListener('click', openRevealedCardNote);
+  $('env-drafts-btn').addEventListener('click', () => {
+    const nextFolder = state.envFolder === 'drafts' ? 'active' : 'drafts';
+    const nextList = nextFolder === 'drafts' ? getDraftMails() : getActiveMails();
+    if (!nextList.length) {
+      sfx.tap(0.95);
+      showToast(nextFolder === 'drafts' ? 'No older mails in Drafts yet.' : 'No active mails right now.');
+      return;
+    }
+    sfx.tap(1.1);
+    state.envFolder = nextFolder;
+    state.envIndex = 0;
+    renderCurrentEnvelope();
+  });
   $('env-close-x').addEventListener('click', () => {
     sfx.tap(0.95);
     closeEnvelopeModal();
   });
   $('env-prev-btn').addEventListener('click', () => {
     sfx.tap(1.05);
-    openEnvelopeModal(state.envIndex - 1);
+    openEnvelopeModal(state.envIndex - 1, state.envFolder);
   });
   $('env-next-btn').addEventListener('click', () => {
     sfx.tap(1.05);
-    openEnvelopeModal(state.envIndex + 1);
+    openEnvelopeModal(state.envIndex + 1, state.envFolder);
   });
   $('envelope-modal').addEventListener('click', (e) => {
     if (e.target === $('envelope-modal')) closeEnvelopeModal();
@@ -1492,19 +1580,6 @@ function bindEvents() {
       showToast(nextHidden ? 'Card hidden by admin.' : 'Card restored.');
     } catch (err) {
       showToast(err.message || 'Admin action failed.');
-    }
-  });
-  $('card-delete-btn').addEventListener('click', async () => {
-    if (!state.openedCard) return;
-    try {
-      await dataService.deleteCard(state.openedCard);
-      closeCardModal();
-      await refreshUserQuota();
-      if (state.screen === 'inbox') await loadInbox();
-      else await loadWall({ reset: true });
-      showToast('Card deleted.');
-    } catch (err) {
-      showToast(err.message || 'Could not delete card.');
     }
   });
 

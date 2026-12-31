@@ -391,43 +391,58 @@
         </div>
       </main>
 
-      <!-- ============ ENVELOPE REVEAL MODAL (SEALED -> OPEN FLAP -> CARD COVER) ============ -->
+      <!-- ============ ENVELOPE REVEAL MODAL (SEALED -> OPEN FLAP -> SLIDE CARD COVER) ============ -->
       <div id="envelope-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Incoming greeting card envelope">
         <div class="env-stage">
-          <div class="stage-top-bar">
+          <div class="stage-top-bar env-top-bar">
+            <button id="env-drafts-btn" class="glass-pill env-drafts-btn" type="button">
+              Drafts (<span id="env-drafts-count">0</span>)
+            </button>
+
             <div id="env-pager" class="env-pager hidden">
               <button id="env-prev-btn" class="env-nav-btn" type="button" aria-label="Previous mail">‹</button>
               <span id="env-pager-label" class="env-pager-label">1 / 1</span>
               <button id="env-next-btn" class="env-nav-btn" type="button" aria-label="Next mail">›</button>
             </div>
+
             <button id="env-close-x" class="modal-x stage-x" type="button" aria-label="Close envelope">×</button>
           </div>
 
           <div class="env-center">
-            <!-- Animated Envelope + Emerging Card Cover -->
+            <!-- Smooth 3-Layer Clipped Envelope + Card Cover Stage -->
             <div id="env-actor" class="env-actor">
-              <!-- Back pocket of envelope -->
-              <div class="env-back"></div>
+              <!-- Envelope body (slides down & fades cleanly after card rises out) -->
+              <div class="env-shell">
+                <div class="env-back"></div>
+                <div class="env-interior"></div>
 
-              <!-- Card Cover that slides UP out of the envelope! -->
-              <button id="env-revealed-card" class="env-revealed-card" type="button" aria-label="Tap card cover to open and read note">
-                <div id="env-card-cover-host" class="env-card-cover-host"></div>
-              </button>
+                <!-- Card rises strictly out of the top opening of the pocket -->
+                <div class="env-pocket-mask">
+                  <button id="env-revealed-card" class="env-revealed-card" type="button" aria-label="Tap card cover to open and read note">
+                    <div id="env-card-cover-host" class="env-card-cover-host"></div>
+                  </button>
+                </div>
 
-              <!-- Front V-pocket folds of envelope -->
-              <div class="env-pocket-front"></div>
+                <!-- Front V-pocket folds (covers lower half while card slides up!) -->
+                <div class="env-pocket-front"></div>
 
-              <!-- Hinged top triangular flap -->
-              <div class="env-flap">
-                <div class="env-flap-inner"></div>
+                <!-- Hinged top triangular flap (opens UP smoothly in 3D) -->
+                <div class="env-flap">
+                  <div class="env-flap-outer"></div>
+                </div>
+
+                <!-- Red wax seal -->
+                <div class="env-seal">27</div>
+
+                <!-- Transparent tap target while sealed -->
+                <button id="env-open-trigger" class="env-open-trigger" type="button" aria-label="Open envelope"></button>
               </div>
-
-              <!-- Red wax seal (pops off on open) -->
-              <div class="env-seal">27</div>
-
-              <!-- Transparent tap target while sealed -->
-              <button id="env-open-trigger" class="env-open-trigger" type="button" aria-label="Open envelope"></button>
             </div>
+
+            <!-- Standalone revealed Card Cover (smoothly cross-settled dead center!) -->
+            <button id="env-stage-card" class="env-stage-card hidden" type="button" aria-label="Tap card cover to open and read note">
+              <div id="env-stage-card-host" class="env-card-cover-host"></div>
+            </button>
           </div>
 
           <!-- Sender info ALWAYS shown clearly at the bottom -->
@@ -435,7 +450,7 @@
             <span id="env-action-hint" class="env-action-hint">Tap the envelope to open it</span>
             <div class="env-from-card">
               <div class="env-from-text">
-                <span class="env-from-label">From</span>
+                <span id="env-from-folder-label" class="env-from-label">From</span>
                 <strong id="env-from-name">Friend</strong>
                 <span id="env-from-dedication" class="env-from-dedication hidden"></span>
               </div>
@@ -770,7 +785,6 @@
             </button>
             <button id="card-report-btn" class="action-pill" type="button">Report</button>
             <button id="card-admin-hide-btn" class="action-pill danger hidden" type="button">Hide card</button>
-            <button id="card-delete-btn" class="action-pill subtle hidden" type="button">Delete</button>
           </div>
         </div>
       </div>

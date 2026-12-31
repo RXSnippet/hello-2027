@@ -138,36 +138,94 @@ class DataService {
 
   _ensureDemoWelcomeMail(user) {
     if (!user?.publicId) return;
-    const welcomeId = `welcome-mail-${user.publicId}`;
     const cards = this._loadDemoCards();
-    if (cards.some((c) => c.id === welcomeId)) return;
-    const welcomeCard = {
-      id: welcomeId,
-      authorId: 'sample-u1',
-      authorPublicId: 'NY27-RUP01',
-      authorName: 'Rupam Sadhukhan',
-      visibility: 'private',
-      recipientPublicId: user.publicId,
-      recipientLabel: 'to my lovely friend',
-      likeCount: 0,
-      note: 'Welcome to Hello 2027! Share your unique ID from this red post box so friends can send greeting cards straight to your Inbox.',
-      shape: 'rectangle',
-      design: {
-        headerStyle: 'cover',
-        headerText: 'HAPPY NEW YEAR',
-        bgColor: '#FF5A2C',
-        borderStyle: 'solid',
-        fontFamily: 'editorial',
+    const prefix = `welcome-mail-${user.publicId}-`;
+    if (cards.some((c) => String(c.id).startsWith(prefix))) return;
+
+    const now = Date.now();
+    const welcomePack = [
+      {
+        id: `${prefix}1`,
+        authorId: 'sample-u1',
+        authorPublicId: 'NY27-RUP01',
+        authorName: 'Rupam Sadhukhan',
+        visibility: 'private',
+        recipientPublicId: user.publicId,
+        recipientLabel: 'to my lovely friend',
+        likeCount: 0,
+        note: 'Welcome to Hello 2027! Share your unique ID from this red post box so friends can send greeting cards straight to your Inbox.',
+        shape: 'rectangle',
+        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#FF5A2C', borderStyle: 'solid', fontFamily: 'editorial' },
+        stickers: [
+          { id: 'w1', emoji: 'sparkle-gold', x: 80, y: 18, scale: 0.9, rotate: 0 },
+          { id: 'w2', emoji: 'heart-soft', x: 20, y: 80, scale: 0.85, rotate: -6 },
+        ],
+        createdAt: now - 2 * 60 * 1000,
+        hidden: false,
+        reportCount: 0,
       },
-      stickers: [
-        { id: 'w1', emoji: 'sparkle-gold', x: 80, y: 18, scale: 0.9, rotate: 0 },
-        { id: 'w2', emoji: 'heart-soft', x: 20, y: 80, scale: 0.85, rotate: -6 },
-      ],
-      createdAt: Date.now() - 2 * 60 * 1000,
-      hidden: false,
-      reportCount: 0,
-    };
-    this._saveDemoCards([welcomeCard, ...cards]);
+      {
+        id: `${prefix}2`,
+        authorId: 'sample-u2',
+        authorPublicId: 'NY27-ANA02',
+        authorName: 'Ananya',
+        visibility: 'private',
+        recipientPublicId: user.publicId,
+        recipientLabel: 'to my favorite person',
+        likeCount: 0,
+        note: 'May 2027 bring cozy coffee mornings, good music, and big smiles every single day!',
+        shape: 'rectangle',
+        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#2FD0B5', borderStyle: 'solid', fontFamily: 'hand' },
+        stickers: [
+          { id: 'w3', emoji: 'blossom', x: 78, y: 20, scale: 0.85, rotate: 10 },
+          { id: 'w4', emoji: 'sparkle-trio', x: 22, y: 82, scale: 0.8, rotate: -4 },
+        ],
+        createdAt: now - 14 * 60 * 1000,
+        hidden: false,
+        reportCount: 0,
+      },
+      {
+        id: `${prefix}3`,
+        authorId: 'sample-u3',
+        authorPublicId: 'NY27-ARJ03',
+        authorName: 'Arjun',
+        visibility: 'private',
+        recipientPublicId: user.publicId,
+        recipientLabel: 'cheers to 2027!',
+        likeCount: 0,
+        note: 'Wishing you bold adventures, good health, and memories worth keeping forever.',
+        shape: 'rectangle',
+        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#FFD23F', borderStyle: 'solid', fontFamily: 'modern' },
+        stickers: [
+          { id: 'w5', emoji: 'champagne', x: 22, y: 80, scale: 0.85, rotate: -8 },
+          { id: 'w6', emoji: 'burst-gold', x: 80, y: 18, scale: 0.78, rotate: 0 },
+        ],
+        createdAt: now - 42 * 60 * 1000,
+        hidden: false,
+        reportCount: 0,
+      },
+      {
+        id: `${prefix}4`,
+        authorId: 'sample-u4',
+        authorPublicId: 'NY27-MER04',
+        authorName: 'Meera Sen',
+        visibility: 'private',
+        recipientPublicId: user.publicId,
+        recipientLabel: 'warm wishes for 2027',
+        likeCount: 0,
+        note: 'Thank you for making 2026 special. Saved right here in your drafts whenever you want to re-read it!',
+        shape: 'rectangle',
+        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#8F2BF5', borderStyle: 'solid', fontFamily: 'round' },
+        stickers: [
+          { id: 'w7', emoji: 'crescent', x: 50, y: 17, scale: 0.82, rotate: 0 },
+          { id: 'w8', emoji: 'ribbon-bow', x: 50, y: 84, scale: 0.88, rotate: 0 },
+        ],
+        createdAt: now - 120 * 60 * 1000,
+        hidden: false,
+        reportCount: 0,
+      },
+    ];
+    this._saveDemoCards([...welcomePack, ...cards]);
   }
 
   _loadDemoCards() {
