@@ -310,37 +310,65 @@
         </div>
       </main>
 
-      <!-- ============ INBOX: BIG RED POST BOX (RECEIVED + SENT MAIL) ============ -->
+      <!-- ============ INBOX: BIG INTERACTIVE RED POST BOX ============ -->
       <main id="screen-inbox" class="screen">
         <div class="inbox-page">
           <section class="inbox-hero">
-            <div class="red-postbox-art" aria-hidden="true">
-              <svg viewBox="0 0 180 184" class="red-postbox-svg">
-                <!-- Pedestal stand -->
-                <rect x="74" y="138" width="32" height="36" rx="4" fill="#1B1B24" />
-                <rect x="58" y="166" width="64" height="12" rx="6" fill="#B91C1C" stroke="#1B1B24" stroke-width="3" />
-                <!-- Main big RED pillar body with cream die-cut outline -->
-                <path d="M36 66 C36 22 144 22 144 66 L144 134 C144 140 139 145 133 145 L47 145 C41 145 36 140 36 134 Z" fill="#E62E2D" stroke="#FDF0D2" stroke-width="7" />
-                <path d="M36 66 C36 22 144 22 144 66 L144 134 C144 140 139 145 133 145 L47 145 C41 145 36 140 36 134 Z" fill="none" stroke="#1B1B24" stroke-width="3.5" />
-                <!-- Vertical print highlight -->
-                <rect x="50" y="68" width="12" height="58" rx="6" fill="#FF6B6B" opacity="0.55" />
-                <!-- Recessed mail slot -->
-                <rect x="54" y="64" width="72" height="14" rx="7" fill="#1B1B24" />
-                <!-- Peeking crisp yellow envelope -->
-                <g class="peeking-letter">
-                  <polygon points="66,67 114,67 109,46 71,46" fill="#FFF3B0" stroke="#1B1B24" stroke-width="2.6" stroke-linejoin="round" />
-                  <path d="M71 47 L90 59 L109 47" fill="none" stroke="#1B1B24" stroke-width="2" />
-                </g>
-                <!-- Slot lip -->
-                <rect x="58" y="67.5" width="64" height="6" rx="3" fill="#FFD23F" />
-                <!-- Classic brass/yellow 2027 plate -->
-                <rect x="56" y="94" width="68" height="30" rx="8" fill="#FFD23F" stroke="#1B1B24" stroke-width="2.8" />
-                <text x="90" y="114" text-anchor="middle" fill="#1B1B24" font-family="Lilita One, sans-serif" font-size="18">2027</text>
-              </svg>
-            </div>
-
             <h1 class="inbox-heading">Inbox</h1>
             <p class="inbox-sub">Your personal red post box for friend mail</p>
+
+            <!-- Big Interactive Red Post Box -->
+            <button
+              id="inbox-postbox-btn"
+              class="red-postbox-btn"
+              type="button"
+              data-mail-level="0"
+              aria-label="Open your red post box mail"
+            >
+              <span id="inbox-mail-badge" class="inbox-mail-badge hidden">0</span>
+              <svg viewBox="0 0 220 228" class="red-postbox-svg">
+                <!-- Pedestal stand -->
+                <rect x="92" y="170" width="36" height="44" rx="5" fill="#1B1B24" />
+                <rect x="70" y="204" width="80" height="15" rx="7.5" fill="#B91C1C" stroke="#1B1B24" stroke-width="3.5" />
+
+                <!-- Main BIG RED pillar body with cream die-cut outline -->
+                <path d="M40 86 C40 28 180 28 180 86 L180 166 C180 174 174 180 166 180 L54 180 C46 180 40 174 40 166 Z" fill="#E62E2D" stroke="#FDF0D2" stroke-width="8" />
+                <path d="M40 86 C40 28 180 28 180 86 L180 166 C180 174 174 180 166 180 L54 180 C46 180 40 174 40 166 Z" fill="none" stroke="#1B1B24" stroke-width="4" />
+
+                <!-- Vertical print highlight -->
+                <rect x="57" y="90" width="14" height="68" rx="7" fill="#FF6B6B" opacity="0.52" />
+
+                <!-- Recessed dark mail slot back -->
+                <rect x="60" y="80" width="100" height="18" rx="9" fill="#1B1B24" />
+
+                <!-- Popping letters (shown dynamically by data-mail-level="1" or "2") -->
+                <g class="pb-letter pb-letter-left" aria-hidden="true">
+                  <rect x="62" y="42" width="56" height="44" rx="5" fill="#FF3D9A" stroke="#1B1B24" stroke-width="3" />
+                  <path d="M64 44 L90 64 L116 44" fill="none" stroke="#1B1B24" stroke-width="2.5" stroke-linejoin="round" />
+                </g>
+                <g class="pb-letter pb-letter-right" aria-hidden="true">
+                  <rect x="104" y="38" width="56" height="44" rx="5" fill="#2FD0B5" stroke="#1B1B24" stroke-width="3" />
+                  <path d="M106 40 L132 60 L158 40" fill="none" stroke="#1B1B24" stroke-width="2.5" stroke-linejoin="round" />
+                </g>
+                <g class="pb-letter pb-letter-main" aria-hidden="true">
+                  <rect x="76" y="34" width="68" height="52" rx="6" fill="#FFF3B0" stroke="#1B1B24" stroke-width="3.2" />
+                  <path d="M78 36 L110 60 L142 36" fill="none" stroke="#1B1B24" stroke-width="2.6" stroke-linejoin="round" />
+                  <circle cx="110" cy="59" r="7" fill="#E62E2D" stroke="#1B1B24" stroke-width="2" />
+                </g>
+
+                <!-- Front slot lip (masks bottom edge of popping letters so they emerge INSIDE the slot!) -->
+                <path d="M58 88 H162 C162 96 156 102 148 102 H72 C64 102 58 96 58 88 Z" fill="#E62E2D" />
+                <rect x="64" y="85" width="92" height="8" rx="4" fill="#FFD23F" stroke="#1B1B24" stroke-width="2.2" />
+
+                <!-- Classic yellow 2027 plate -->
+                <rect x="68" y="118" width="84" height="36" rx="10" fill="#FFD23F" stroke="#1B1B24" stroke-width="3.2" />
+                <text x="110" y="143" text-anchor="middle" fill="#1B1B24" font-family="Lilita One, sans-serif" font-size="22">2027</text>
+              </svg>
+            </button>
+
+            <p id="inbox-mail-hint" class="inbox-mail-hint">
+              No mail yet &middot; share your ID with friends!
+            </p>
 
             <!-- Copyable Unique User ID Card -->
             <div class="my-id-card">
@@ -350,30 +378,72 @@
               </div>
               <button id="copy-my-id-btn" class="btn btn-gold btn-sm" type="button">Copy ID</button>
             </div>
+
             <div class="wall-meta-row">
               <span id="inbox-quota-pill" class="meta-chip">0/20 sent</span>
               <button id="inbox-logout-btn" class="text-chip" type="button">Sign out</button>
             </div>
+
+            <button id="inbox-send-friend-btn" class="btn btn-primary btn-block inbox-cta-btn" type="button">
+              Send a card to a friend
+            </button>
           </section>
-
-          <!-- Received / Sent Tab Switcher -->
-          <div class="inbox-tabs" role="tablist" aria-label="Inbox folders">
-            <button id="inbox-tab-received" class="inbox-tab active" type="button" role="tab" aria-selected="true">
-              Received (<span id="inbox-received-count">0</span>)
-            </button>
-            <button id="inbox-tab-sent" class="inbox-tab" type="button" role="tab" aria-selected="false">
-              Sent (<span id="inbox-sent-count">0</span>)
-            </button>
-          </div>
-
-          <div id="inbox-list" class="inbox-list" aria-live="polite"></div>
-
-          <div id="inbox-empty" class="wall-empty hidden">
-            <p id="inbox-empty-text">No mail yet. Share your ID with a friend!</p>
-            <button id="inbox-send-friend-btn" class="btn btn-primary btn-sm" type="button">Send to a friend</button>
-          </div>
         </div>
       </main>
+
+      <!-- ============ ENVELOPE REVEAL MODAL (SEALED -> OPEN FLAP -> CARD COVER) ============ -->
+      <div id="envelope-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Incoming greeting card envelope">
+        <div class="env-stage">
+          <div class="stage-top-bar">
+            <div id="env-pager" class="env-pager hidden">
+              <button id="env-prev-btn" class="env-nav-btn" type="button" aria-label="Previous mail">‹</button>
+              <span id="env-pager-label" class="env-pager-label">1 / 1</span>
+              <button id="env-next-btn" class="env-nav-btn" type="button" aria-label="Next mail">›</button>
+            </div>
+            <button id="env-close-x" class="modal-x stage-x" type="button" aria-label="Close envelope">×</button>
+          </div>
+
+          <div class="env-center">
+            <!-- Animated Envelope + Emerging Card Cover -->
+            <div id="env-actor" class="env-actor">
+              <!-- Back pocket of envelope -->
+              <div class="env-back"></div>
+
+              <!-- Card Cover that slides UP out of the envelope! -->
+              <button id="env-revealed-card" class="env-revealed-card" type="button" aria-label="Tap card cover to open and read note">
+                <div id="env-card-cover-host" class="env-card-cover-host"></div>
+              </button>
+
+              <!-- Front V-pocket folds of envelope -->
+              <div class="env-pocket-front"></div>
+
+              <!-- Hinged top triangular flap -->
+              <div class="env-flap">
+                <div class="env-flap-inner"></div>
+              </div>
+
+              <!-- Red wax seal (pops off on open) -->
+              <div class="env-seal">27</div>
+
+              <!-- Transparent tap target while sealed -->
+              <button id="env-open-trigger" class="env-open-trigger" type="button" aria-label="Open envelope"></button>
+            </div>
+          </div>
+
+          <!-- Sender info ALWAYS shown clearly at the bottom -->
+          <div class="env-footer">
+            <span id="env-action-hint" class="env-action-hint">Tap the envelope to open it</span>
+            <div class="env-from-card">
+              <div class="env-from-text">
+                <span class="env-from-label">From</span>
+                <strong id="env-from-name">Friend</strong>
+                <span id="env-from-dedication" class="env-from-dedication hidden"></span>
+              </div>
+              <span id="env-from-id" class="id-chip">NY27-----</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- ============ SCREEN 7 & 8: CARD MAKER (Teal) & PREVIEW (Violet) ============ -->
       <main id="screen-create" class="screen">

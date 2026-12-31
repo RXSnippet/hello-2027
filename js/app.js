@@ -47,8 +47,9 @@ const state = {
   isPosting: false,
   userCardCount: 0,
   likedCardIds: new Set(),
-  inboxTab: 'received', // 'received' | 'sent'
   inboxData: { received: [], sent: [] },
+  envIndex: 0,
+  envState: 'sealed', // 'sealed' | 'opening' | 'revealed'
   selectedStickerId: null,
   draft: defaultDraft(),
 };
@@ -596,105 +597,120 @@ function createWallCardSlot(card) {
 async function loadInbox() {
   try {
     state.inboxData = await dataService.fetchInbox();
-    $('inbox-received-count').textContent = String(state.inboxData.received.length);
-    $('inbox-sent-count').textContent = String(state.inboxData.sent.length);
-    renderInboxList();
+    updatePostBoxState();
   } catch (err) {
     showToast(err.message || 'Could not load Inbox.');
   }
 }
 
-function renderInboxList() {
-  const isReceived = state.inboxTab === 'received';
-  $('inbox-tab-received').classList.toggle('active', isReceived);
-  $('inbox-tab-received').setAttribute('aria-selected', String(isReceived));
-  $('inbox-tab-sent').classList.toggle('active', !isReceived);
-  $('inbox-tab-sent').setAttribute('aria-selected', String(!isReceived));
+function updatePostBoxState() {
+  const count = state.inboxData.received.length;
+  const btn = $('inbox-postbox-btn');
+  const badge = $('inbox-mail-badge');
+  const hint = $('inbox-mail-hint');
+  if (!btn || !badge || !hint) return;
 
-  const items = isReceived ? state.inboxData.received : state.inboxData.sent;
-  const list = $('inbox-list');
-  list.textContent = '';
+  const level = count >= 2 ? '2' : count === 1 ? '1' : '0';
+  btn.dataset.mailLevel = level;
+  btn.setAttribute(
+    'aria-label',
+    count > 0 ? `Open ${count} greeting card${count === 1 ? '' : 's'} in your red post box` : 'Empty red post box'
+  );
 
-  $('inbox-empty').classList.toggle('hidden', items.length > 0);
-  $('inbox-empty-text').textContent = isReceived
-    ? 'No friend mail yet. Copy & share your unique ID above!'
-    : 'You have not sent any cards yet. Send one to a friend or the public wall!';
+  badge.textContent = String(count);
+  badge.classList.toggle('hidden', count === 0);
 
-  items.forEach((card) => {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'inbox-mail-row';
+  if (count === 0) {
+    hint.textContent = 'No mail yet · share your ID with friends!';
+  } else if (count === 1) {
+    hint.textContent = 'You got 1 mail! Tap the post box to open it';
+  } else {
+    hint.textContent = `You got ${count} mails! Tap the post box to open them`;
+  }
+}
 
-    const meta = getCoverColorMeta(card.design?.bgColor || '#FFFFFF');
-    const swatch = document.createElement('div');
-    swatch.className = 'mail-swatch';
-    swatch.style.backgroundColor = meta.color;
-    swatch.style.color = meta.textColor;
-    swatch.textContent = '2027';
+let envRevealTimer = null;
 
-    const body = document.createElement('div');
-    body.className = 'mail-meta';
+function openEnvelopeModal(index = 0) {
+  const list = state.inboxData.received;
+  if (!list.length) {
+    sfx.error();
+    showToast('No mail yet. Share your unique ID with friends!');
+    return;
+  }
+  state.envIndex = ((index % list.length) + list.length) % list.length;
+  renderCurrentEnvelope();
+  $('envelope-modal').classList.remove('hidden');
+  sfx.tap(1.1);
+}
 
-    const head = document.createElement('div');
-    head.className = 'mail-head';
-    const party = document.createElement('span');
-    party.className = 'mail-party';
-    if (isReceived) {
-      party.textContent = `From ${card.authorName || 'Friend'}`;
-    } else if (card.visibility === 'private') {
-      party.textContent = `To ${card.recipientPublicId || 'Friend'}`;
-    } else {
-      party.textContent = 'Public Wall';
-    }
-    const time = document.createElement('span');
-    time.className = 'mail-time';
-    time.textContent = relativeTime(card.createdAt);
-    head.append(party, time);
-    body.appendChild(head);
+function renderCurrentEnvelope() {
+  clearTimeout(envRevealTimer);
+  const list = state.inboxData.received;
+  const card = list[state.envIndex];
+  if (!card) return;
 
-    if (card.recipientLabel) {
-      const ded = document.createElement('div');
-      ded.className = 'mail-dedication';
-      ded.textContent = card.recipientLabel;
-      body.appendChild(ded);
-    }
+  state.envState = 'sealed';
+  const actor = $('env-actor');
+  actor.classList.remove('is-opening', 'is-revealed');
 
-    const preview = document.createElement('div');
-    preview.className = 'mail-preview';
-    preview.textContent = card.note || '';
-    body.appendChild(preview);
+  const coverHost = $('env-card-cover-host');
+  coverHost.textContent = '';
+  coverHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
 
-    const badges = document.createElement('div');
-    badges.className = 'mail-badges';
+  $('env-from-name').textContent = card.authorName || 'Friend';
+  $('env-from-id').textContent = card.authorPublicId || 'NY27-GUEST';
 
-    if (isReceived) {
-      const b1 = document.createElement('span');
-      b1.className = 'mail-kind-badge received';
-      b1.textContent = 'Mail Received';
-      const b2 = document.createElement('span');
-      b2.className = 'wall-id-chip';
-      b2.textContent = card.authorPublicId || 'NY27-GUEST';
-      badges.append(b1, b2);
-    } else if (card.visibility === 'private') {
-      const b1 = document.createElement('span');
-      b1.className = 'mail-kind-badge private';
-      b1.textContent = 'Sent to Friend';
-      badges.appendChild(b1);
-    } else {
-      const b1 = document.createElement('span');
-      b1.className = 'mail-kind-badge';
-      b1.textContent = 'Public Post';
-      const b2 = document.createElement('span');
-      b2.className = 'mail-kind-badge likes';
-      b2.textContent = `♥ ${Number(card.likeCount || 0)} likes`;
-      badges.append(b1, b2);
-    }
+  const dedEl = $('env-from-dedication');
+  if (card.recipientLabel) {
+    dedEl.textContent = card.recipientLabel;
+    dedEl.classList.remove('hidden');
+  } else {
+    dedEl.textContent = '';
+    dedEl.classList.add('hidden');
+  }
 
-    body.appendChild(badges);
-    row.append(swatch, body);
-    row.addEventListener('click', () => openCardModal(card));
-    list.appendChild(row);
-  });
+  $('env-action-hint').textContent = 'Tap the envelope to open it';
+
+  const pager = $('env-pager');
+  if (list.length > 1) {
+    pager.classList.remove('hidden');
+    $('env-pager-label').textContent = `${state.envIndex + 1} / ${list.length}`;
+  } else {
+    pager.classList.add('hidden');
+  }
+}
+
+function triggerEnvelopeOpen() {
+  if (state.envState !== 'sealed') return;
+  state.envState = 'opening';
+  sfx.cardOpen();
+
+  const actor = $('env-actor');
+  actor.classList.add('is-opening');
+  $('env-action-hint').textContent = 'Opening envelope...';
+
+  envRevealTimer = setTimeout(() => {
+    actor.classList.add('is-revealed');
+    state.envState = 'revealed';
+    $('env-action-hint').textContent = 'Tap the card to open & read the note';
+    fx.confettiBurst(0.5, 0.35, 22);
+  }, 660);
+}
+
+function openRevealedCardNote() {
+  const card = state.inboxData.received[state.envIndex];
+  if (!card || state.envState !== 'revealed') return;
+  closeEnvelopeModal();
+  openCardModal(card);
+}
+
+function closeEnvelopeModal() {
+  clearTimeout(envRevealTimer);
+  $('envelope-modal').classList.add('hidden');
+  const actor = $('env-actor');
+  if (actor) actor.classList.remove('is-opening', 'is-revealed');
+  state.envState = 'sealed';
 }
 
 function setupScrollObserver() {
@@ -1173,7 +1189,6 @@ async function handleConfirmPost() {
       syncPickerActive();
 
       if (wasPrivate) {
-        state.inboxTab = 'sent';
         await goToScreen('inbox');
         showToast(`Delivered to ${saved.recipientPublicId}!`);
       } else {
@@ -1371,15 +1386,23 @@ function bindEvents() {
       showToast(`Your ID is ${id}`);
     }
   });
-  $('inbox-tab-received').addEventListener('click', () => {
-    sfx.tap(1.05);
-    state.inboxTab = 'received';
-    renderInboxList();
+  $('inbox-postbox-btn').addEventListener('click', () => openEnvelopeModal(0));
+  $('env-open-trigger').addEventListener('click', triggerEnvelopeOpen);
+  $('env-revealed-card').addEventListener('click', openRevealedCardNote);
+  $('env-close-x').addEventListener('click', () => {
+    sfx.tap(0.95);
+    closeEnvelopeModal();
   });
-  $('inbox-tab-sent').addEventListener('click', () => {
+  $('env-prev-btn').addEventListener('click', () => {
     sfx.tap(1.05);
-    state.inboxTab = 'sent';
-    renderInboxList();
+    openEnvelopeModal(state.envIndex - 1);
+  });
+  $('env-next-btn').addEventListener('click', () => {
+    sfx.tap(1.05);
+    openEnvelopeModal(state.envIndex + 1);
+  });
+  $('envelope-modal').addEventListener('click', (e) => {
+    if (e.target === $('envelope-modal')) closeEnvelopeModal();
   });
   $('inbox-send-friend-btn').addEventListener('click', () => {
     sfx.tap(1.2);
