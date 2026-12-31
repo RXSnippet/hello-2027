@@ -4270,6 +4270,43 @@ button {
   text-shadow: 2.5px 2.5px 0px var(--ink);
 }
 
+#screen-sent {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.sent-heading {
+  color: var(--cobalt);
+  text-shadow: 2.5px 2.5px 0px var(--ink);
+}
+
+.inbox-sent-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 320px;
+  background: var(--paper-yellow);
+  color: var(--ink);
+}
+
+.sent-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: var(--cobalt);
+  color: var(--cream);
+  border: 1.5px solid var(--ink);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 /* Empty "No mail" state centered INSIDE the mail box modal */
 .env-empty-state {
   display: flex;

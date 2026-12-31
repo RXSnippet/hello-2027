@@ -27,7 +27,7 @@ const ARROW_DOWN_SVG =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>';
 
 const state = {
-  screen: 'home',
+  screen: 'postbox',
   wizardStep: 1,
   previewSide: 'cover', // 'cover' | 'inside'
   clockOffsetMs: 0,
@@ -155,16 +155,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     dataService.init(),
   ]);
 
-  if (getSyncedNow() >= NEW_YEAR_TARGET_MS && !state.hasCelebrated) {
+  if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
     state.hasCelebrated = true;
-    showCelebrationPopup(false);
-    $('midnight-banner').classList.remove('hidden');
-  }
-  updateLockUI();
-  tickClock();
-
-  if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
-    refreshUserQuota();
+    updateLockUI();
+    tickClock();
+    if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
+      await refreshUserQuota();
+    }
+    await goToScreen('postbox');
+  } else {
+    updateLockUI();
+    tickClock();
+    await goToScreen('home');
+    if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
+      refreshUserQuota();
+    }
   }
 });
 
@@ -457,6 +462,12 @@ async function syncServerClock() {
       state.clockSynced = true;
     }
   } finally {
+    if (!state.didInitialSync) {
+      state.didInitialSync = true;
+      if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
+        state.hasCelebrated = true;
+      }
+    }
     state.clockSyncPending = false;
   }
 
@@ -515,13 +526,15 @@ function updateLockUI() {
 
 async function goToScreen(target) {
   if (target === 'mycards') target = 'inbox';
-  if ((target === 'postbox' || target === 'create' || target === 'inbox' || target === 'drafts') && !isWallUnlocked()) {
+  if (target === 'home' && isWallUnlocked()) target = 'postbox';
+
+  if ((target === 'postbox' || target === 'create' || target === 'inbox' || target === 'drafts' || target === 'sent') && !isWallUnlocked()) {
     sfx.error();
     showToast(LOCK_MESSAGE);
     return;
   }
 
-  if ((target === 'create' || target === 'inbox' || target === 'drafts') && !dataService.currentUser) {
+  if ((target === 'create' || target === 'inbox' || target === 'drafts' || target === 'sent') && !dataService.currentUser) {
     state.pendingRouteAfterLogin = target;
     openLoginModal();
     return;
@@ -532,11 +545,12 @@ async function goToScreen(target) {
   $('screen-postbox').classList.toggle('active', target === 'postbox');
   $('screen-inbox').classList.toggle('active', target === 'inbox');
   $('screen-drafts').classList.toggle('active', target === 'drafts');
+  $('screen-sent')?.classList.toggle('active', target === 'sent');
   $('screen-create').classList.toggle('active', target === 'create');
   $('bottom-nav').classList.toggle('hidden', target === 'home');
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
-    const navTarget = target === 'drafts' ? 'inbox' : target;
+    const navTarget = target === 'drafts' || target === 'sent' ? 'inbox' : target;
     btn.classList.toggle('active', btn.dataset.nav === navTarget);
   });
 
@@ -558,6 +572,12 @@ async function goToScreen(target) {
     await refreshUserQuota();
     await loadInbox();
     renderDraftsWall();
+  }
+
+  if (target === 'sent') {
+    await refreshUserQuota();
+    await loadInbox();
+    renderSentWall();
   }
 
   if (target === 'create') {
@@ -892,6 +912,75 @@ function updatePostBoxState() {
   if ($('env-drafts-count')) {
     $('env-drafts-count').textContent = String(draftCount);
   }
+  if ($('inbox-sent-count')) {
+    $('inbox-sent-count').textContent = String(state.inboxData.sent.length);
+  }
+}
+
+function renderSentWall() {
+  const sent = state.inboxData.sent || [];
+  const wall = $('sent-wall');
+  if (!wall) return;
+  wall.textContent = '';
+
+  if ($('sent-count-pill')) {
+    $('sent-count-pill').textContent = `${sent.length} sent`;
+  }
+  if ($('sent-empty')) {
+    $('sent-empty').classList.toggle('hidden', sent.length > 0);
+  }
+
+  sent.forEach((card) => {
+    const slot = document.createElement('div');
+    slot.className = 'wall-card-slot';
+    slot.setAttribute('role', 'button');
+    slot.setAttribute('tabindex', '0');
+
+    slot.appendChild(renderGreetingCard(card, { mode: 'cover', compact: true }));
+
+    const footer = document.createElement('div');
+    footer.className = 'wall-card-footer';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'wall-footer-top';
+    const dest = document.createElement('span');
+    dest.className = 'wall-author-tag';
+    if (card.visibility === 'private') {
+      dest.textContent = card.recipientLabel || card.recipientPublicId || 'Friend';
+    } else {
+      dest.textContent = 'Public Wall';
+    }
+    const time = document.createElement('span');
+    time.className = 'wall-time-tag';
+    time.textContent = relativeTime(card.createdAt);
+    topRow.append(dest, time);
+
+    const bottomRow = document.createElement('div');
+    bottomRow.className = 'wall-footer-bottom';
+    const idChip = document.createElement('span');
+    idChip.className = 'wall-id-chip';
+    if (card.visibility === 'private') {
+      idChip.textContent = card.recipientPublicId || 'Private';
+    } else {
+      idChip.textContent = `♥ ${Number(card.likeCount || 0)}`;
+    }
+    const kindBadge = document.createElement('span');
+    kindBadge.className = 'mail-kind-badge';
+    kindBadge.textContent = card.visibility === 'private' ? 'Private' : 'Public';
+    bottomRow.append(idChip, kindBadge);
+
+    footer.append(topRow, bottomRow);
+    slot.appendChild(footer);
+
+    slot.addEventListener('click', () => openCardModal(card));
+    slot.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCardModal(card);
+      }
+    });
+    wall.appendChild(slot);
+  });
 }
 
 function renderDraftsWall() {
@@ -1679,14 +1768,14 @@ function bindEvents() {
     sfx.tap(0.95);
     await dataService.signOut();
     await refreshUserQuota();
-    goToScreen('home');
+    goToScreen('postbox');
     showToast('Signed out.');
   });
   $('inbox-logout-btn').addEventListener('click', async () => {
     sfx.tap(0.95);
     await dataService.signOut();
     await refreshUserQuota();
-    goToScreen('home');
+    goToScreen('postbox');
     showToast('Signed out.');
   });
   $('copy-my-id-btn').addEventListener('click', async () => {
@@ -1701,6 +1790,18 @@ function bindEvents() {
     }
   });
   $('inbox-postbox-btn').addEventListener('click', openEnvelopeModal);
+  $('inbox-sent-btn')?.addEventListener('click', () => {
+    sfx.tap(1.1);
+    goToScreen('sent');
+  });
+  $('sent-back-btn')?.addEventListener('click', () => {
+    sfx.tap(0.95);
+    goToScreen('inbox');
+  });
+  $('sent-empty-cta')?.addEventListener('click', () => {
+    sfx.tap(1.15);
+    goToScreen('create');
+  });
   $('inbox-drafts-btn')?.addEventListener('click', () => {
     sfx.tap(1.1);
     goToScreen('drafts');

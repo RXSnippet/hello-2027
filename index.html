@@ -87,7 +87,7 @@
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <!-- ============ SCREEN 1 & 4: HOME (COUNTDOWN ON COBALT + SCROLL SECTION ON CREAM) ============ -->
-      <main id="screen-home" class="screen active">
+      <main id="screen-home" class="screen">
         <section class="hero-section">
           <div class="halftone-dots hero-halftone" aria-hidden="true"></div>
 
@@ -261,7 +261,7 @@
       </main>
 
       <!-- ============ SCREEN 6: GREETING CARD POST BOX (Flat Cream Poster) ============ -->
-      <main id="screen-postbox" class="screen">
+      <main id="screen-postbox" class="screen active">
         <div class="postbox-page">
           <section class="postbox-hero">
             <div id="hero-postbox-svg" class="postbox-art" aria-hidden="true">
@@ -379,6 +379,11 @@
               <button id="copy-my-id-btn" class="btn btn-gold btn-sm" type="button">Copy ID</button>
             </div>
 
+            <button id="inbox-sent-btn" class="btn btn-gold btn-block inbox-sent-btn" type="button">
+              <span>Sent Letters</span>
+              <span id="inbox-sent-count" class="sent-count-pill">0</span>
+            </button>
+
             <div class="wall-meta-row">
               <span id="inbox-quota-pill" class="meta-chip">0 sent</span>
               <button id="inbox-logout-btn" class="text-chip" type="button">Sign out</button>
@@ -409,6 +414,27 @@
             <button id="drafts-empty-back-btn" class="btn btn-primary btn-sm" type="button">Back to Inbox</button>
           </div>
           <div id="drafts-wall" class="card-wall" aria-live="polite"></div>
+        </div>
+      </main>
+
+      <!-- ============ SENT LETTERS WALL (2-COLUMN CARD GRID) ============ -->
+      <main id="screen-sent" class="screen">
+        <div class="drafts-page">
+          <div class="drafts-top">
+            <button id="sent-back-btn" class="glass-pill drafts-back-btn" type="button">
+              ← Inbox
+            </button>
+            <span id="sent-count-pill" class="meta-chip gold">0 sent</span>
+          </div>
+          <div class="drafts-hero">
+            <h1 class="wall-heading sent-heading">Sent Letters</h1>
+            <p class="wall-sub">Public wall notes &amp; private mail you sent</p>
+          </div>
+          <div id="sent-empty" class="wall-empty hidden">
+            <p>No sent letters yet. Send your first 2027 card!</p>
+            <button id="sent-empty-cta" class="btn btn-primary btn-sm" type="button">Create card</button>
+          </div>
+          <div id="sent-wall" class="card-wall" aria-live="polite"></div>
         </div>
       </main>
 
@@ -653,8 +679,8 @@
       </main>
 
       <!-- ============ FLAT POSTER BOTTOM DOCK ============ -->
-      <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Primary mobile navigation">
-        <button class="nav-btn" type="button" data-nav="home">
+      <nav id="bottom-nav" class="bottom-nav" aria-label="Primary mobile navigation">
+        <button class="nav-btn active" type="button" data-nav="postbox">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
           <span>Home</span>
         </button>
