@@ -26,8 +26,6 @@ const LOCK_ICON_SVG =
 const ARROW_DOWN_SVG =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>';
 
-const ACTIVE_MAIL_LIMIT = 3; // Newest 3 stay active in the Red Post Box; older mails move to Drafts
-
 const state = {
   screen: 'home',
   wizardStep: 1,
@@ -50,7 +48,7 @@ const state = {
   userCardCount: 0,
   likedCardIds: new Set(),
   inboxData: { received: [], sent: [] },
-  envFolder: 'active', // 'active' | 'drafts'
+  envQueue: [], // unseen mails snapshot for current reviewing session
   envIndex: 0,
   envState: 'sealed', // 'sealed' | 'opening' | 'sliding' | 'revealed'
   selectedStickerId: null,
@@ -260,13 +258,13 @@ function updateLockUI() {
 
 async function goToScreen(target) {
   if (target === 'mycards') target = 'inbox';
-  if ((target === 'postbox' || target === 'create' || target === 'inbox') && !isWallUnlocked()) {
+  if ((target === 'postbox' || target === 'create' || target === 'inbox' || target === 'drafts') && !isWallUnlocked()) {
     sfx.error();
     showToast(LOCK_MESSAGE);
     return;
   }
 
-  if ((target === 'create' || target === 'inbox') && !dataService.currentUser) {
+  if ((target === 'create' || target === 'inbox' || target === 'drafts') && !dataService.currentUser) {
     state.pendingRouteAfterLogin = target;
     openLoginModal();
     return;
@@ -276,11 +274,13 @@ async function goToScreen(target) {
   $('screen-home').classList.toggle('active', target === 'home');
   $('screen-postbox').classList.toggle('active', target === 'postbox');
   $('screen-inbox').classList.toggle('active', target === 'inbox');
+  $('screen-drafts').classList.toggle('active', target === 'drafts');
   $('screen-create').classList.toggle('active', target === 'create');
   $('bottom-nav').classList.toggle('hidden', target === 'home');
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.nav === target);
+    const navTarget = target === 'drafts' ? 'inbox' : target;
+    btn.classList.toggle('active', btn.dataset.nav === navTarget);
   });
 
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -295,6 +295,12 @@ async function goToScreen(target) {
   if (target === 'inbox') {
     await refreshUserQuota();
     await loadInbox();
+  }
+
+  if (target === 'drafts') {
+    await refreshUserQuota();
+    await loadInbox();
+    renderDraftsWall();
   }
 
   if (target === 'create') {
@@ -607,45 +613,100 @@ async function loadInbox() {
 }
 
 function getActiveMails() {
-  return state.inboxData.received.slice(0, ACTIVE_MAIL_LIMIT);
+  const seen = dataService.getSeenMailIds();
+  return state.inboxData.received.filter((c) => !seen.has(c.id));
 }
 
 function getDraftMails() {
-  return state.inboxData.received.slice(ACTIVE_MAIL_LIMIT);
-}
-
-function getCurrentFolderMails() {
-  return state.envFolder === 'drafts' ? getDraftMails() : getActiveMails();
+  const seen = dataService.getSeenMailIds();
+  return state.inboxData.received.filter((c) => seen.has(c.id));
 }
 
 function updatePostBoxState() {
-  const activeCount = getActiveMails().length;
+  const unseenCount = getActiveMails().length;
   const draftCount = getDraftMails().length;
-  const totalCount = activeCount + draftCount;
   const btn = $('inbox-postbox-btn');
   const badge = $('inbox-mail-badge');
   const hint = $('inbox-mail-hint');
   if (!btn || !badge || !hint) return;
 
-  const level = activeCount >= 2 ? '2' : activeCount === 1 ? '1' : '0';
+  const level = unseenCount >= 2 ? '2' : unseenCount === 1 ? '1' : '0';
   btn.dataset.mailLevel = level;
   btn.setAttribute(
     'aria-label',
-    totalCount > 0 ? `Open ${totalCount} greeting card${totalCount === 1 ? '' : 's'} in your red post box` : 'Empty red post box'
+    unseenCount > 0
+      ? `Open ${unseenCount} new greeting card${unseenCount === 1 ? '' : 's'} in your red post box`
+      : 'No mail in your red post box'
   );
 
-  badge.textContent = String(activeCount);
-  badge.classList.toggle('hidden', activeCount === 0);
+  badge.textContent = String(unseenCount);
+  badge.classList.toggle('hidden', unseenCount === 0);
 
-  if (totalCount === 0) {
-    hint.textContent = 'No mail yet · share your ID with friends!';
-  } else if (activeCount === 1 && draftCount === 0) {
-    hint.textContent = 'You got 1 mail! Tap the post box to open it';
-  } else if (draftCount > 0) {
-    hint.textContent = `${activeCount} new · ${draftCount} in Drafts · tap post box!`;
+  if (unseenCount === 0) {
+    hint.textContent = 'No mail';
+  } else if (unseenCount === 1) {
+    hint.textContent = '1 new mail · tap the post box!';
   } else {
-    hint.textContent = `You got ${activeCount} mails! Tap the post box to open them`;
+    hint.textContent = `${unseenCount} new mails · tap the post box!`;
   }
+
+  if ($('inbox-drafts-count')) {
+    $('inbox-drafts-count').textContent = String(draftCount);
+  }
+}
+
+function renderDraftsWall() {
+  const drafts = getDraftMails();
+  const wall = $('drafts-wall');
+  if (!wall) return;
+  wall.textContent = '';
+
+  $('drafts-count-pill').textContent = `${drafts.length} ${drafts.length === 1 ? 'card' : 'cards'}`;
+  $('drafts-empty').classList.toggle('hidden', drafts.length > 0);
+
+  drafts.forEach((card) => {
+    const slot = document.createElement('div');
+    slot.className = 'wall-card-slot';
+    slot.setAttribute('role', 'button');
+    slot.setAttribute('tabindex', '0');
+
+    slot.appendChild(renderGreetingCard(card, { mode: 'cover', compact: true }));
+
+    const footer = document.createElement('div');
+    footer.className = 'wall-card-footer';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'wall-footer-top';
+    const author = document.createElement('span');
+    author.className = 'wall-author-tag';
+    author.textContent = card.authorName || 'Friend';
+    const time = document.createElement('span');
+    time.className = 'wall-time-tag';
+    time.textContent = relativeTime(card.createdAt);
+    topRow.append(author, time);
+
+    const bottomRow = document.createElement('div');
+    bottomRow.className = 'wall-footer-bottom';
+    const idChip = document.createElement('span');
+    idChip.className = 'wall-id-chip';
+    idChip.textContent = card.authorPublicId || 'NY27-GUEST';
+    const draftTag = document.createElement('span');
+    draftTag.className = 'mail-kind-badge';
+    draftTag.textContent = 'Draft';
+    bottomRow.append(idChip, draftTag);
+
+    footer.append(topRow, bottomRow);
+    slot.appendChild(footer);
+
+    slot.addEventListener('click', () => openCardModal(card));
+    slot.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCardModal(card);
+      }
+    });
+    wall.appendChild(slot);
+  });
 }
 
 let envSlideTimer = null;
@@ -656,22 +717,15 @@ function clearEnvTimers() {
   clearTimeout(envRevealTimer);
 }
 
-function openEnvelopeModal(index = 0, folder = 'active') {
-  const activeList = getActiveMails();
-  const draftList = getDraftMails();
-  if (!activeList.length && !draftList.length) {
+function openEnvelopeModal() {
+  const unseen = getActiveMails();
+  if (!unseen.length) {
     sfx.error();
-    showToast('No mail yet. Share your unique ID with friends!');
+    showToast('No mail');
     return;
   }
-
-  state.envFolder = folder;
-  let list = getCurrentFolderMails();
-  if (!list.length) {
-    state.envFolder = state.envFolder === 'drafts' ? 'active' : 'drafts';
-    list = getCurrentFolderMails();
-  }
-  state.envIndex = ((index % list.length) + list.length) % list.length;
+  state.envQueue = [...unseen];
+  state.envIndex = 0;
   renderCurrentEnvelope();
   $('envelope-modal').classList.remove('hidden');
   sfx.tap(1.1);
@@ -679,24 +733,33 @@ function openEnvelopeModal(index = 0, folder = 'active') {
 
 function renderCurrentEnvelope() {
   clearEnvTimers();
-  const draftCount = getDraftMails().length;
-  const activeCount = getActiveMails().length;
-  const list = getCurrentFolderMails();
-  const card = list[state.envIndex];
-
-  // Top-left Drafts / Mail toggle button inside the post box modal
-  const draftsBtn = $('env-drafts-btn');
-  if (draftsBtn) {
-    if (state.envFolder === 'drafts') {
-      draftsBtn.innerHTML = `← Mail (${activeCount})`;
-      draftsBtn.classList.add('active');
-    } else {
-      draftsBtn.innerHTML = `Drafts (<span id="env-drafts-count">${draftCount}</span>)`;
-      draftsBtn.classList.remove('active');
-    }
+  const card = state.envQueue[state.envIndex];
+  if (!card) {
+    closeEnvelopeModal();
+    updatePostBoxState();
+    return;
   }
 
-  if (!card) return;
+  const draftCount = getDraftMails().length;
+  const draftsBtn = $('env-drafts-btn');
+  if (draftsBtn) {
+    draftsBtn.innerHTML = `Drafts (<span id="env-drafts-count">${draftCount}</span>)`;
+  }
+
+  // Top-right button: "Next →" while more unseen mails remain, "×" on the last one!
+  const hasMoreAfter = state.envIndex < state.envQueue.length - 1;
+  const actionBtn = $('env-action-btn');
+  if (actionBtn) {
+    if (hasMoreAfter) {
+      actionBtn.textContent = 'Next →';
+      actionBtn.classList.remove('is-close');
+      actionBtn.setAttribute('aria-label', 'Mark seen and view next mail');
+    } else {
+      actionBtn.textContent = '×';
+      actionBtn.classList.add('is-close');
+      actionBtn.setAttribute('aria-label', 'Close mail box');
+    }
+  }
 
   state.envState = 'sealed';
   const actor = $('env-actor');
@@ -712,8 +775,7 @@ function renderCurrentEnvelope() {
   coverHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
   stageHost.appendChild(renderGreetingCard(card, { mode: 'cover', compact: false }));
 
-  $('env-from-folder-label').textContent =
-    state.envFolder === 'drafts' ? 'From (Draft)' : 'From';
+  $('env-from-folder-label').textContent = 'From';
   $('env-from-name').textContent = card.authorName || 'Friend';
   $('env-from-id').textContent = card.authorPublicId || 'NY27-GUEST';
 
@@ -727,13 +789,24 @@ function renderCurrentEnvelope() {
   }
 
   $('env-action-hint').textContent = 'Tap the envelope to open it';
+}
 
-  const pager = $('env-pager');
-  if (list.length > 1) {
-    pager.classList.remove('hidden');
-    $('env-pager-label').textContent = `${state.envIndex + 1} / ${list.length}`;
+function handleEnvActionBtn() {
+  const current = state.envQueue[state.envIndex];
+  if (current) {
+    dataService.markMailSeen(current.id);
+    updatePostBoxState();
+  }
+
+  const hasMoreAfter = state.envIndex < state.envQueue.length - 1;
+  if (hasMoreAfter) {
+    sfx.tap(1.1);
+    state.envIndex += 1;
+    renderCurrentEnvelope();
   } else {
-    pager.classList.add('hidden');
+    sfx.tap(0.95);
+    closeEnvelopeModal();
+    updatePostBoxState();
   }
 }
 
@@ -769,8 +842,11 @@ function triggerEnvelopeOpen() {
 }
 
 function openRevealedCardNote() {
-  const card = getCurrentFolderMails()[state.envIndex];
+  const card = state.envQueue[state.envIndex];
   if (!card || state.envState !== 'revealed') return;
+  // Automatically move mail to Drafts right after opening it!
+  dataService.markMailSeen(card.id);
+  updatePostBoxState();
   closeEnvelopeModal();
   openCardModal(card);
 }
@@ -1460,37 +1536,27 @@ function bindEvents() {
       showToast(`Your ID is ${id}`);
     }
   });
-  $('inbox-postbox-btn').addEventListener('click', () => openEnvelopeModal(0, 'active'));
+  $('inbox-postbox-btn').addEventListener('click', openEnvelopeModal);
+  $('inbox-drafts-btn').addEventListener('click', () => {
+    sfx.tap(1.1);
+    goToScreen('drafts');
+  });
+  $('drafts-back-btn').addEventListener('click', () => {
+    sfx.tap(0.95);
+    goToScreen('inbox');
+  });
+  $('drafts-empty-back-btn').addEventListener('click', () => {
+    sfx.tap(0.95);
+    goToScreen('inbox');
+  });
   $('env-open-trigger').addEventListener('click', triggerEnvelopeOpen);
   $('env-revealed-card').addEventListener('click', openRevealedCardNote);
   $('env-stage-card').addEventListener('click', openRevealedCardNote);
+  $('env-action-btn').addEventListener('click', handleEnvActionBtn);
   $('env-drafts-btn').addEventListener('click', () => {
-    const nextFolder = state.envFolder === 'drafts' ? 'active' : 'drafts';
-    const nextList = nextFolder === 'drafts' ? getDraftMails() : getActiveMails();
-    if (!nextList.length) {
-      sfx.tap(0.95);
-      showToast(nextFolder === 'drafts' ? 'No older mails in Drafts yet.' : 'No active mails right now.');
-      return;
-    }
     sfx.tap(1.1);
-    state.envFolder = nextFolder;
-    state.envIndex = 0;
-    renderCurrentEnvelope();
-  });
-  $('env-close-x').addEventListener('click', () => {
-    sfx.tap(0.95);
     closeEnvelopeModal();
-  });
-  $('env-prev-btn').addEventListener('click', () => {
-    sfx.tap(1.05);
-    openEnvelopeModal(state.envIndex - 1, state.envFolder);
-  });
-  $('env-next-btn').addEventListener('click', () => {
-    sfx.tap(1.05);
-    openEnvelopeModal(state.envIndex + 1, state.envFolder);
-  });
-  $('envelope-modal').addEventListener('click', (e) => {
-    if (e.target === $('envelope-modal')) closeEnvelopeModal();
+    goToScreen('drafts');
   });
   $('inbox-send-friend-btn').addEventListener('click', () => {
     sfx.tap(1.2);

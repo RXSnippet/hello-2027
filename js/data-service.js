@@ -11,12 +11,43 @@ import { APP_CONFIG, FIREBASE_CONFIG, isFirebaseConfigured } from './config.js';
 import { buildSeedCards } from './seed-cards.js';
 import { cleanPlainText } from './safety.js';
 
-const DEMO_CARDS_KEY = 'hello2027_demo_cards_v5';
+const DEMO_CARDS_KEY = 'hello2027_demo_cards_v6';
 const DEMO_USER_KEY = 'hello2027_demo_user_v2';
 const DEMO_REPORTS_KEY = 'hello2027_demo_reports_v1';
 const DEMO_LIKES_KEY = 'hello2027_demo_likes_v1';
 const DEMO_ADMIN_KEY = 'hello2027_demo_admin_v1';
+const SEEN_MAIL_KEY_PREFIX = 'hello2027_seen_mail_v1_';
 const EMAIL_LINK_KEY = 'hello2027_email_for_signin';
+
+export function buildDefaultRupamMail(recipientPublicId) {
+  return {
+    id: `default-rupam-${recipientPublicId || 'viewer'}`,
+    authorId: 'rupam-official',
+    authorPublicId: 'NY27-RUPAM',
+    authorName: 'Rupam Bhai',
+    visibility: 'private',
+    recipientPublicId: recipientPublicId || '',
+    recipientLabel: 'to my viewers',
+    likeCount: 0,
+    note: 'Thanks for visiting the website! Wishing you an amazing 2027. Follow him on Instagram @rupambhai.ai',
+    shape: 'rectangle',
+    design: {
+      headerStyle: 'cover',
+      headerText: 'HAPPY NEW YEAR',
+      bgColor: '#FF5A2C',
+      borderStyle: 'solid',
+      fontFamily: 'editorial',
+    },
+    stickers: [
+      { id: 'rm1', emoji: 'sparkle-gold', x: 80, y: 18, scale: 0.9, rotate: 0 },
+      { id: 'rm2', emoji: 'heart-soft', x: 20, y: 80, scale: 0.85, rotate: -6 },
+    ],
+    createdAt: new Date(2026, 11, 31, 0, 0, 0).getTime(),
+    hidden: false,
+    reportCount: 0,
+    isDefaultMail: true,
+  };
+}
 
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -138,94 +169,33 @@ class DataService {
 
   _ensureDemoWelcomeMail(user) {
     if (!user?.publicId) return;
-    const cards = this._loadDemoCards();
-    const prefix = `welcome-mail-${user.publicId}-`;
-    if (cards.some((c) => String(c.id).startsWith(prefix))) return;
+    // Default Rupam Bhai mail is injected cleanly inside fetchInbox() so it
+    // works identically in both Demo Mode and Firebase Mode with zero dupes.
+  }
 
-    const now = Date.now();
-    const welcomePack = [
-      {
-        id: `${prefix}1`,
-        authorId: 'sample-u1',
-        authorPublicId: 'NY27-RUP01',
-        authorName: 'Rupam Sadhukhan',
-        visibility: 'private',
-        recipientPublicId: user.publicId,
-        recipientLabel: 'to my lovely friend',
-        likeCount: 0,
-        note: 'Welcome to Hello 2027! Share your unique ID from this red post box so friends can send greeting cards straight to your Inbox.',
-        shape: 'rectangle',
-        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#FF5A2C', borderStyle: 'solid', fontFamily: 'editorial' },
-        stickers: [
-          { id: 'w1', emoji: 'sparkle-gold', x: 80, y: 18, scale: 0.9, rotate: 0 },
-          { id: 'w2', emoji: 'heart-soft', x: 20, y: 80, scale: 0.85, rotate: -6 },
-        ],
-        createdAt: now - 2 * 60 * 1000,
-        hidden: false,
-        reportCount: 0,
-      },
-      {
-        id: `${prefix}2`,
-        authorId: 'sample-u2',
-        authorPublicId: 'NY27-ANA02',
-        authorName: 'Ananya',
-        visibility: 'private',
-        recipientPublicId: user.publicId,
-        recipientLabel: 'to my favorite person',
-        likeCount: 0,
-        note: 'May 2027 bring cozy coffee mornings, good music, and big smiles every single day!',
-        shape: 'rectangle',
-        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#2FD0B5', borderStyle: 'solid', fontFamily: 'hand' },
-        stickers: [
-          { id: 'w3', emoji: 'blossom', x: 78, y: 20, scale: 0.85, rotate: 10 },
-          { id: 'w4', emoji: 'sparkle-trio', x: 22, y: 82, scale: 0.8, rotate: -4 },
-        ],
-        createdAt: now - 14 * 60 * 1000,
-        hidden: false,
-        reportCount: 0,
-      },
-      {
-        id: `${prefix}3`,
-        authorId: 'sample-u3',
-        authorPublicId: 'NY27-ARJ03',
-        authorName: 'Arjun',
-        visibility: 'private',
-        recipientPublicId: user.publicId,
-        recipientLabel: 'cheers to 2027!',
-        likeCount: 0,
-        note: 'Wishing you bold adventures, good health, and memories worth keeping forever.',
-        shape: 'rectangle',
-        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#FFD23F', borderStyle: 'solid', fontFamily: 'modern' },
-        stickers: [
-          { id: 'w5', emoji: 'champagne', x: 22, y: 80, scale: 0.85, rotate: -8 },
-          { id: 'w6', emoji: 'burst-gold', x: 80, y: 18, scale: 0.78, rotate: 0 },
-        ],
-        createdAt: now - 42 * 60 * 1000,
-        hidden: false,
-        reportCount: 0,
-      },
-      {
-        id: `${prefix}4`,
-        authorId: 'sample-u4',
-        authorPublicId: 'NY27-MER04',
-        authorName: 'Meera Sen',
-        visibility: 'private',
-        recipientPublicId: user.publicId,
-        recipientLabel: 'warm wishes for 2027',
-        likeCount: 0,
-        note: 'Thank you for making 2026 special. Saved right here in your drafts whenever you want to re-read it!',
-        shape: 'rectangle',
-        design: { headerStyle: 'cover', headerText: 'HAPPY NEW YEAR', bgColor: '#8F2BF5', borderStyle: 'solid', fontFamily: 'round' },
-        stickers: [
-          { id: 'w7', emoji: 'crescent', x: 50, y: 17, scale: 0.82, rotate: 0 },
-          { id: 'w8', emoji: 'ribbon-bow', x: 50, y: 84, scale: 0.88, rotate: 0 },
-        ],
-        createdAt: now - 120 * 60 * 1000,
-        hidden: false,
-        reportCount: 0,
-      },
-    ];
-    this._saveDemoCards([...welcomePack, ...cards]);
+  getSeenMailIds() {
+    if (!this.currentUser?.publicId) return new Set();
+    try {
+      const raw = localStorage.getItem(SEEN_MAIL_KEY_PREFIX + this.currentUser.publicId);
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  markMailSeen(cardId) {
+    if (!this.currentUser?.publicId || !cardId) return;
+    const set = this.getSeenMailIds();
+    set.add(cardId);
+    try {
+      localStorage.setItem(
+        SEEN_MAIL_KEY_PREFIX + this.currentUser.publicId,
+        JSON.stringify([...set])
+      );
+    } catch {
+      // ignore
+    }
   }
 
   _loadDemoCards() {
@@ -319,6 +289,9 @@ class DataService {
 
   resetDemoData() {
     try {
+      if (this.currentUser?.publicId) {
+        localStorage.removeItem(SEEN_MAIL_KEY_PREFIX + this.currentUser.publicId);
+      }
       localStorage.removeItem(DEMO_REPORTS_KEY);
       localStorage.removeItem(DEMO_LIKES_KEY);
       localStorage.removeItem(DEMO_USER_KEY);
@@ -624,11 +597,12 @@ class DataService {
 
   async fetchInbox() {
     if (!this.currentUser) return { received: [], sent: [] };
+    const defaultMail = buildDefaultRupamMail(this.currentUser.publicId);
 
     if (this.isDemo()) {
       const all = this._loadDemoCards();
       const myPubId = String(this.currentUser.publicId || '').toUpperCase();
-      const received = all
+      const friendReceived = all
         .filter(
           (c) =>
             !c.hidden &&
@@ -636,6 +610,11 @@ class DataService {
             String(c.recipientPublicId || '').toUpperCase() === myPubId
         )
         .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+      const received = [
+        ...friendReceived,
+        defaultMail,
+      ];
 
       const sent = all
         .filter((c) => c.authorId === this.currentUser.uid)
@@ -666,7 +645,10 @@ class DataService {
       ),
     ]);
     return {
-      received: recSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      received: [
+        ...recSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        defaultMail,
+      ],
       sent: sentSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
     };
   }

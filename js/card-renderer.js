@@ -12,6 +12,30 @@ const FONT_CLASS_MAP = {
   hand: 'gc-font-hand',
 };
 
+const IG_HANDLE = '@rupambhai.ai';
+const IG_URL = 'https://www.instagram.com/rupambhai.ai/';
+
+function appendTextWithIgLink(container, text) {
+  const str = String(text || '');
+  const idx = str.indexOf(IG_HANDLE);
+  if (idx === -1) {
+    container.textContent = str;
+    return;
+  }
+  const before = str.slice(0, idx);
+  const after = str.slice(idx + IG_HANDLE.length);
+  if (before) container.appendChild(document.createTextNode(before));
+  const link = document.createElement('a');
+  link.href = IG_URL;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.className = 'ig-link';
+  link.textContent = IG_HANDLE;
+  link.addEventListener('click', (e) => e.stopPropagation());
+  container.appendChild(link);
+  if (after) container.appendChild(document.createTextNode(after));
+}
+
 function computeNoteFontSize(length, compact) {
   if (compact) return '10.5px';
   if (length > 200) return '14px';
@@ -119,7 +143,7 @@ export function renderGreetingCard(card, options = {}) {
     const noteEl = document.createElement('p');
     noteEl.className = 'gc-note';
     noteEl.style.fontSize = computeNoteFontSize(noteText.length, compact);
-    noteEl.textContent = noteText;
+    appendTextWithIgLink(noteEl, noteText);
     inner.appendChild(noteEl);
 
     const authorRow = document.createElement('div');

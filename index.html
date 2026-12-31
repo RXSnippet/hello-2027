@@ -367,7 +367,7 @@
             </button>
 
             <p id="inbox-mail-hint" class="inbox-mail-hint">
-              No mail yet &middot; share your ID with friends!
+              No mail
             </p>
 
             <!-- Copyable Unique User ID Card -->
@@ -380,6 +380,9 @@
             </div>
 
             <div class="wall-meta-row">
+              <button id="inbox-drafts-btn" class="meta-chip drafts-open-chip" type="button">
+                Drafts (<span id="inbox-drafts-count">0</span>)
+              </button>
               <span id="inbox-quota-pill" class="meta-chip">0/20 sent</span>
               <button id="inbox-logout-btn" class="text-chip" type="button">Sign out</button>
             </div>
@@ -391,6 +394,27 @@
         </div>
       </main>
 
+      <!-- ============ DRAFTS WALL (2-COLUMN CARD GRID LIKE PUBLIC POST BOX) ============ -->
+      <main id="screen-drafts" class="screen">
+        <div class="drafts-page">
+          <div class="drafts-top">
+            <button id="drafts-back-btn" class="glass-pill drafts-back-btn" type="button">
+              ← Inbox
+            </button>
+            <span id="drafts-count-pill" class="meta-chip gold">0 cards</span>
+          </div>
+          <div class="drafts-hero">
+            <h1 class="wall-heading drafts-heading">Drafts</h1>
+            <p class="wall-sub">Opened mail saved here &middot; tap any card to re-read</p>
+          </div>
+          <div id="drafts-empty" class="wall-empty hidden">
+            <p>No drafts yet. Opened mails appear here automatically!</p>
+            <button id="drafts-empty-back-btn" class="btn btn-primary btn-sm" type="button">Back to Inbox</button>
+          </div>
+          <div id="drafts-wall" class="card-wall" aria-live="polite"></div>
+        </div>
+      </main>
+
       <!-- ============ ENVELOPE REVEAL MODAL (SEALED -> OPEN FLAP -> SLIDE CARD COVER) ============ -->
       <div id="envelope-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Incoming greeting card envelope">
         <div class="env-stage">
@@ -399,13 +423,9 @@
               Drafts (<span id="env-drafts-count">0</span>)
             </button>
 
-            <div id="env-pager" class="env-pager hidden">
-              <button id="env-prev-btn" class="env-nav-btn" type="button" aria-label="Previous mail">‹</button>
-              <span id="env-pager-label" class="env-pager-label">1 / 1</span>
-              <button id="env-next-btn" class="env-nav-btn" type="button" aria-label="Next mail">›</button>
-            </div>
-
-            <button id="env-close-x" class="modal-x stage-x" type="button" aria-label="Close envelope">×</button>
+            <button id="env-action-btn" class="glass-pill env-next-btn" type="button" aria-label="Next mail">
+              Next →
+            </button>
           </div>
 
           <div class="env-center">
