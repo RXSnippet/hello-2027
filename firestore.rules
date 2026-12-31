@@ -288,6 +288,14 @@ service cloud.firestore {
       return ('likeCount' in data) ? data.likeCount : 0;
     }
 
+    // Exact suffix match for `{cardId}_{uid}` without regex (avoids regex
+    // metacharacter injection on UID and requires a non-empty cardId prefix).
+    function isOwnLikeId(likeId) {
+      return isAuthenticated() &&
+        likeId.size() > request.auth.uid.size() + 1 &&
+        likeId[likeId.size() - request.auth.uid.size() - 1:likeId.size()] == '_' + request.auth.uid;
+    }
+
     // -----------------------------------------------------------
     // Domain Validators (invoked on BOTH create and update)
     // -----------------------------------------------------------
@@ -497,11 +505,13 @@ service cloud.firestore {
         request.resource.data.createdAt == request.time &&
         isValidCardCreateConsistency();
 
-      // Update: ONLY admin moderation, non-author atomic reportCount +1,
-      // or authenticated atomic likeCount +/-1 on non-hidden public cards.
-      allow update: if isValidAdminCardUpdate() ||
+      // Update: authenticated atomic likeCount +/-1 on non-hidden public cards,
+      // non-author atomic reportCount +1, or admin moderation.
+      // Like toggle is evaluated first so normal likes avoid the extra
+      // `exists(/admins/{uid})` lookup inside `isAdmin()`.
+      allow update: if isValidCardLikeToggle(cardId) ||
         isValidCardReportIncrement(cardId) ||
-        isValidCardLikeToggle(cardId);
+        isValidAdminCardUpdate();
 
       // Delete: card author or admin.
       allow delete: if isAuthenticated() &&
@@ -568,7 +578,16 @@ service cloud.firestore {
     // Collection: cardLikes/{likeId}
     // -----------------------------------------------------------
     match /cardLikes/{likeId} {
-      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || isAdmin();
+      // Split read into get/list so checking a non-existent own like doc
+      // (`resource == null` on first like) does not fail on `resource.data`.
+      allow get: if (
+        isAuthenticated() && (
+          (resource != null && resource.data.userId == request.auth.uid) ||
+          (resource == null && isOwnLikeId(likeId))
+        )
+      ) || isAdmin();
+
+      allow list: if (isAuthenticated() && resource.data.userId == request.auth.uid) || isAdmin();
 
       allow create: if isAuthenticated() &&
         isValidCardLike(request.resource.data) &&
