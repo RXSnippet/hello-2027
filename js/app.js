@@ -85,13 +85,19 @@ const PLAYLIST = [
   'Justice - Flower In A Hurricane (Instrumental).mp3',
 ];
 
+const SPEAKER_ON_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const SPEAKER_OFF_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+
 const music = {
   audio: null,
   trackIndex: 0,
+  hasStartedOnce: false,
   muted: false,
   playing: false,
   waitingForGesture: false,
-  infoOpen: false,
+  controlsOpen: false,
   startTimer: null,
   popupTimer: null,
   gestureListener: null,
@@ -179,15 +185,17 @@ function initMusicPlayer() {
   music.audio = audio;
   music.muted = false;
   music.trackIndex = 0;
+  music.hasStartedOnce = false;
   music.playing = false;
   music.waitingForGesture = false;
-  music.infoOpen = false;
+  music.controlsOpen = false;
   sfx.setMuted(false);
 
   audio.volume = 0.72;
   audio.loop = false;
 
   audio.addEventListener('play', () => {
+    music.hasStartedOnce = true;
     music.playing = true;
     music.waitingForGesture = false;
     updateCdPlayerUI();
@@ -207,8 +215,8 @@ function initMusicPlayer() {
       music.waitingForGesture = true;
       updateCdPlayerUI();
     });
-    if (music.infoOpen) {
-      showCdPopup('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 6000);
+    if (music.controlsOpen) {
+      showCdControls('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 7000);
     }
   });
 
@@ -227,7 +235,7 @@ function initMusicPlayer() {
 function attachMusicGestureFallback() {
   if (music.gestureListener) return;
   const onFirstGesture = (ev) => {
-    if (ev.target?.closest?.('#cd-player-btn')) return;
+    if (ev.target?.closest?.('.cd-player-wrap')) return;
     removeMusicGestureFallback();
     if (!music.muted && !music.playing) {
       startMusicPlayback({ showPopup: false });
@@ -245,18 +253,20 @@ function removeMusicGestureFallback() {
 
 function startMusicPlayback({ showPopup = false } = {}) {
   if (!music.audio || !PLAYLIST.length || music.muted) return;
-  if (!music.audio.src) {
-    music.audio.src = `./audio/${encodeURIComponent(PLAYLIST[music.trackIndex])}`;
+  const targetSrc = `./audio/${encodeURIComponent(PLAYLIST[music.trackIndex])}`;
+  if (!music.audio.src || !music.audio.src.endsWith(encodeURIComponent(PLAYLIST[music.trackIndex]))) {
+    music.audio.src = targetSrc;
   }
   const p = music.audio.play();
   if (p && typeof p.then === 'function') {
     p.then(() => {
+      music.hasStartedOnce = true;
       music.playing = true;
       music.waitingForGesture = false;
       removeMusicGestureFallback();
       updateCdPlayerUI();
       if (showPopup) {
-        showCdPopup('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 6000);
+        showCdControls('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 7000);
       }
     }).catch(() => {
       music.playing = false;
@@ -267,45 +277,55 @@ function startMusicPlayback({ showPopup = false } = {}) {
   }
 }
 
-function showCdPopup(tagText, mainText, isMutedNote = false, hideAfterMs = 6000) {
+function showCdControls(tagText, mainText, isMutedNote = false, hideAfterMs = 7000) {
   const popup = $('cd-song-popup');
   const tag = $('cd-song-tag');
   const name = $('cd-song-name');
-  if (!popup || !tag || !name) return;
+  const muteBtn = $('cd-mute-btn');
+  music.controlsOpen = true;
 
-  tag.textContent = tagText;
-  name.textContent = mainText;
-  popup.classList.toggle('is-muted-note', isMutedNote);
-  popup.classList.remove('hidden');
-  music.infoOpen = !isMutedNote;
+  if (muteBtn) muteBtn.classList.remove('hidden');
+  if (popup && tag && name) {
+    tag.textContent = tagText;
+    name.textContent = mainText;
+    popup.classList.toggle('is-muted-note', isMutedNote);
+    popup.classList.remove('hidden');
+  }
 
+  updateCdPlayerUI();
   clearTimeout(music.popupTimer);
   music.popupTimer = setTimeout(() => {
-    hideCdPopup();
+    hideCdControls();
   }, hideAfterMs);
 }
 
-function hideCdPopup() {
+function hideCdControls() {
   const popup = $('cd-song-popup');
+  const muteBtn = $('cd-mute-btn');
   if (popup) popup.classList.add('hidden');
-  music.infoOpen = false;
+  if (muteBtn) muteBtn.classList.add('hidden');
+  music.controlsOpen = false;
   clearTimeout(music.popupTimer);
   updateCdPlayerUI();
 }
 
 function updateCdPlayerUI() {
   const btn = $('cd-player-btn');
-  if (!btn) return;
-  const activeSpin = music.playing && !music.muted;
-  btn.classList.toggle('is-playing', activeSpin);
-  btn.classList.toggle('is-muted', music.muted);
-  btn.setAttribute('aria-pressed', String(music.muted));
-  if (music.muted) {
-    btn.setAttribute('aria-label', 'Unmute and play music');
-  } else if (music.infoOpen) {
-    btn.setAttribute('aria-label', 'Mute music');
-  } else {
-    btn.setAttribute('aria-label', 'Show current song name');
+  const muteBtn = $('cd-mute-btn');
+  const muteIcon = $('cd-mute-icon');
+  if (btn) {
+    const activeSpin = music.playing && !music.muted;
+    btn.classList.toggle('is-playing', activeSpin);
+    btn.classList.toggle('is-muted', music.muted);
+    btn.setAttribute('aria-label', 'Change song');
+  }
+  if (muteBtn) {
+    muteBtn.classList.toggle('is-muted', music.muted);
+    muteBtn.setAttribute('aria-pressed', String(music.muted));
+    muteBtn.setAttribute('aria-label', music.muted ? 'Unmute music' : 'Mute music');
+  }
+  if (muteIcon) {
+    muteIcon.innerHTML = music.muted ? SPEAKER_OFF_SVG : SPEAKER_ON_SVG;
   }
 }
 
@@ -314,41 +334,40 @@ function handleCdPlayerClick() {
   clearTimeout(music.startTimer);
   sfx.unlock();
 
-  // If muted, unmute and resume playing
-  if (music.muted) {
+  // Clicking the disc switches to the next song (starts track 0 first if never played yet)
+  if (music.hasStartedOnce) {
+    music.trackIndex = (music.trackIndex + 1) % PLAYLIST.length;
+    music.audio.src = `./audio/${encodeURIComponent(PLAYLIST[music.trackIndex])}`;
+  }
+
+  music.muted = false;
+  sfx.setMuted(false);
+  sfx.tap(1.18);
+  const title = songNameFromFile(PLAYLIST[music.trackIndex]);
+  showCdControls('Now playing', title, false, 7000);
+  startMusicPlayback({ showPopup: false });
+}
+
+function handleCdMuteClick() {
+  if (!music.audio || !PLAYLIST.length) return;
+  clearTimeout(music.startTimer);
+  sfx.unlock();
+
+  if (!music.muted) {
+    music.muted = true;
+    sfx.setMuted(true);
+    removeMusicGestureFallback();
+    music.audio.pause();
+    music.playing = false;
+    showCdControls('Muted', 'Tap button or disc to resume', true, 7000);
+  } else {
     music.muted = false;
     sfx.setMuted(false);
-    sfx.tap(1.15);
-    startMusicPlayback({ showPopup: true });
-    updateCdPlayerUI();
-    return;
-  }
-
-  // If not yet playing (clicked before 3s or browser blocked autoplay), start & show song name
-  if (!music.playing) {
-    sfx.tap(1.1);
-    startMusicPlayback({ showPopup: true });
-    updateCdPlayerUI();
-    return;
-  }
-
-  // If playing and song name is NOT currently shown -> show song name
-  if (!music.infoOpen) {
-    sfx.tap(1.05);
+    sfx.tap(1.12);
     const title = songNameFromFile(PLAYLIST[music.trackIndex]);
-    showCdPopup('Now playing', title, false, 6000);
-    updateCdPlayerUI();
-    return;
+    showCdControls('Now playing', title, false, 7000);
+    startMusicPlayback({ showPopup: false });
   }
-
-  // Second click on CD while song name is shown -> mute
-  music.muted = true;
-  sfx.setMuted(true);
-  removeMusicGestureFallback();
-  music.audio.pause();
-  music.playing = false;
-  showCdPopup('Muted', 'Tap CD to resume', true, 2400);
-  updateCdPlayerUI();
 }
 
 async function refreshUserQuota() {
@@ -1602,7 +1621,8 @@ function bindEvents() {
   setupStickerGestureListeners();
 
   $('cd-player-btn')?.addEventListener('click', handleCdPlayerClick);
-  $('cd-song-popup')?.addEventListener('click', hideCdPopup);
+  $('cd-mute-btn')?.addEventListener('click', handleCdMuteClick);
+  $('cd-song-popup')?.addEventListener('click', hideCdControls);
 
   $('scroll-down-cta').addEventListener('click', () => {
     if (!isWallUnlocked()) {

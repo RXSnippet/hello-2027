@@ -376,7 +376,53 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   margin-left: auto;
+}
+
+.cd-mute-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: 9999px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+  animation: cdMutePop 190ms var(--ease-squash) both;
+  transition: transform 180ms var(--ease-squash), background-color 160ms ease, color 160ms ease;
+}
+
+.cd-mute-btn:active {
+  transform: translate(1px, 1px) scale(0.92);
+  box-shadow: 1px 1px 0px var(--ink);
+}
+
+.cd-mute-btn.is-muted {
+  background: #e62e2d;
+  color: var(--cream);
+}
+
+.cd-mute-btn span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes cdMutePop {
+  from {
+    opacity: 0;
+    transform: translateX(8px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
 }
 
 .cd-player-btn {
