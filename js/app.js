@@ -18,8 +18,8 @@ const STEP_LABELS = [
   'Step 4 of 4 · Preview & post',
 ];
 
-const NEW_YEAR_TARGET_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
-const LOCK_MESSAGE = 'It is locked. It will unlock on 1st January 2027.';
+const NEW_YEAR_TARGET_MS = Date.UTC(2026, 11, 31, 18, 30, 0, 0); // 2027-01-01 00:00:00 IST (+05:30)
+const LOCK_MESSAGE = 'Locked until 12:00 AM IST, 1st January 2027.';
 
 const LOCK_ICON_SVG =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
@@ -31,6 +31,10 @@ const state = {
   wizardStep: 1,
   previewSide: 'cover', // 'cover' | 'inside'
   clockOffsetMs: 0,
+  clockSynced: false,
+  clockSyncPending: window.location.protocol.startsWith('http'),
+  syncedBaseServerMs: 0,
+  syncedBasePerfMs: 0,
   hasCelebrated: false,
   lastTickSec: null,
   lastClockValues: { days: '', hours: '', minutes: '', seconds: '' },
@@ -119,9 +123,27 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Paint countdown immediately without blocking on network/Firebase
   updateLockUI();
   tickClock();
-  setInterval(tickClock, 250);
+  setInterval(tickClock, 200);
 
-  // Run server clock sync and Firebase initialization in parallel
+  // Re-sync clock every 60s and immediately when tab returns from background
+  setInterval(() => {
+    if (!state.hasCelebrated && getSyncedNow() < NEW_YEAR_TARGET_MS) {
+      syncServerClock().then(() => {
+        updateLockUI();
+        tickClock();
+      });
+    }
+  }, 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      syncServerClock().then(() => {
+        updateLockUI();
+        tickClock();
+      });
+    }
+  });
+
+  // Run NTP-style server clock sync and Firebase initialization in parallel
   const [, initOutcome] = await Promise.allSettled([
     syncServerClock(),
     dataService.init(),
@@ -364,26 +386,72 @@ async function refreshUserQuota() {
    NAVIGATION
    ============================================================================ */
 function getSyncedNow() {
+  if (state.clockSynced && typeof performance !== 'undefined') {
+    return state.syncedBaseServerMs + (performance.now() - state.syncedBasePerfMs);
+  }
   return Date.now() + state.clockOffsetMs;
 }
 
+async function fetchEdgeTimeSample(sampleIdx) {
+  const sep = window.location.pathname.includes('?') ? '&' : '?';
+  const url = `${window.location.origin}${window.location.pathname}${sep}_sync=${Date.now()}-${sampleIdx}`;
+  const t0 = performance.now();
+  const wall0 = Date.now();
+  const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+  const t1 = performance.now();
+  const dateHdr = res.headers.get('Date');
+  if (!dateHdr) return null;
+  const parsedMs = new Date(dateHdr).getTime();
+  if (!Number.isFinite(parsedMs)) return null;
+  const rtt = Math.max(0, t1 - t0);
+  // HTTP Date headers have 1-second integer precision; +500ms centers the error within ±0.5s
+  const estServerMsAtT1 = parsedMs + 500 + rtt / 2;
+  return {
+    rtt,
+    serverMs: estServerMsAtT1,
+    perfMs: t1,
+    offsetMs: estServerMsAtT1 - (wall0 + rtt),
+  };
+}
+
 async function syncServerClock() {
-  if (!window.location.protocol.startsWith('http')) return;
+  if (!window.location.protocol.startsWith('http')) {
+    state.clockSyncPending = false;
+    return;
+  }
+  let best = null;
   try {
-    const t0 = Date.now();
-    const res = await fetch(window.location.href, { method: 'HEAD', cache: 'no-store' });
-    const dateHdr = res.headers.get('Date');
-    if (!dateHdr) return;
-    const serverMs = new Date(dateHdr).getTime();
-    if (!Number.isFinite(serverMs)) return;
-    const rtt = Math.max(0, Date.now() - t0);
-    state.clockOffsetMs = serverMs + rtt / 2 - Date.now();
-  } catch {
-    // Fallback cleanly to local device clock if offline or blocked
+    for (let i = 0; i < 3; i++) {
+      try {
+        const sample = await fetchEdgeTimeSample(i);
+        if (sample && (!best || sample.rtt < best.rtt)) {
+          best = sample;
+        }
+      } catch {
+        // Ignore individual transient sample failure
+      }
+    }
+    if (best) {
+      state.syncedBaseServerMs = best.serverMs;
+      state.syncedBasePerfMs = best.perfMs;
+      state.clockOffsetMs = best.offsetMs;
+      state.clockSynced = true;
+    }
+  } finally {
+    state.clockSyncPending = false;
+  }
+
+  // If server clock confirms it is still before midnight, force-lock even if phone clock was ahead
+  if (getSyncedNow() < NEW_YEAR_TARGET_MS && state.hasCelebrated) {
+    state.hasCelebrated = false;
+    $('celebration-modal')?.classList.add('hidden');
+    $('midnight-banner')?.classList.add('hidden');
+    if (state.screen !== 'home') goToScreen('home');
   }
 }
 
 function isWallUnlocked() {
+  if (state.clockSyncPending) return false;
   return state.hasCelebrated || getSyncedNow() >= NEW_YEAR_TARGET_MS;
 }
 
@@ -401,7 +469,7 @@ function updateLockUI() {
     scrollBtn.classList.toggle('is-locked', !unlocked);
     scrollBtn.setAttribute(
       'aria-label',
-      unlocked ? 'Scroll down to send a greeting card' : 'Send greeting card (locked until 1st January 2027)'
+      unlocked ? 'Scroll down to send a greeting card' : 'Send greeting card (locked until 12:00 AM IST, 1st January 2027)'
     );
     scrollLabel.textContent = unlocked ? 'Scroll to send a card' : 'Send greeting card';
     scrollIcon.innerHTML = unlocked ? ARROW_DOWN_SVG : LOCK_ICON_SVG;
@@ -412,7 +480,7 @@ function updateLockUI() {
     sendBtn.classList.toggle('is-locked', !unlocked);
     sendBtn.textContent = unlocked
       ? 'Send your greeting card'
-      : 'Locked · Unlocks Jan 1, 2027';
+      : 'Locked · Unlocks 12:00 AM IST';
   }
 
   const browseBtn = $('browse-wall-btn');
@@ -507,7 +575,7 @@ function tickClock() {
   const nowMs = getSyncedNow();
   const diff = NEW_YEAR_TARGET_MS - nowMs;
 
-  if (diff <= 0 || state.hasCelebrated) {
+  if ((diff <= 0 || state.hasCelebrated) && !state.clockSyncPending) {
     $('flip-clock').classList.add('hidden');
     $('final-ten-overlay').classList.add('hidden');
     if (!state.hasCelebrated) {
@@ -518,6 +586,8 @@ function tickClock() {
     }
     return;
   }
+
+  if (diff <= 0) return;
 
   const totalSec = Math.ceil(diff / 1000);
   const days = Math.floor(totalSec / 86400);
