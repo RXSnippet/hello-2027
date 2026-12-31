@@ -82,6 +82,7 @@ function defaultDraft() {
 const PLAYLIST = [
   'As It Was (Instrumental).mp3',
   'The Weeknd - Blinding Lights (Official Instrumental).mp3',
+  'Justice - Flower In A Hurricane (Instrumental).mp3',
 ];
 
 const music = {
