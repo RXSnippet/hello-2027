@@ -384,6 +384,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-right: auto;
   background: var(--cream);
   color: var(--ink);
   border: 2.5px solid var(--ink);
