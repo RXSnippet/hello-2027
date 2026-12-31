@@ -288,10 +288,10 @@
 
             <div class="postbox-hero-info">
               <h1 id="wall-heading" class="wall-heading">Post Box</h1>
-              <p id="wall-sub" class="wall-sub">Tap any cover to unfold its note</p>
+              <p id="wall-sub" class="wall-sub">Ranked by likes &middot; tap any cover to open</p>
               <div class="wall-meta-row">
                 <span id="wall-count-pill" class="meta-chip">0 cards</span>
-                <span id="user-quota-pill" class="meta-chip gold hidden">0/3 yours</span>
+                <span id="user-quota-pill" class="meta-chip gold hidden">0/20 yours</span>
                 <button id="logout-btn" class="text-chip hidden" type="button">Sign out</button>
               </div>
             </div>
@@ -310,13 +310,78 @@
         </div>
       </main>
 
+      <!-- ============ INBOX: BIG RED POST BOX (RECEIVED + SENT MAIL) ============ -->
+      <main id="screen-inbox" class="screen">
+        <div class="inbox-page">
+          <section class="inbox-hero">
+            <div class="red-postbox-art" aria-hidden="true">
+              <svg viewBox="0 0 180 184" class="red-postbox-svg">
+                <!-- Pedestal stand -->
+                <rect x="74" y="138" width="32" height="36" rx="4" fill="#1B1B24" />
+                <rect x="58" y="166" width="64" height="12" rx="6" fill="#B91C1C" stroke="#1B1B24" stroke-width="3" />
+                <!-- Main big RED pillar body with cream die-cut outline -->
+                <path d="M36 66 C36 22 144 22 144 66 L144 134 C144 140 139 145 133 145 L47 145 C41 145 36 140 36 134 Z" fill="#E62E2D" stroke="#FDF0D2" stroke-width="7" />
+                <path d="M36 66 C36 22 144 22 144 66 L144 134 C144 140 139 145 133 145 L47 145 C41 145 36 140 36 134 Z" fill="none" stroke="#1B1B24" stroke-width="3.5" />
+                <!-- Vertical print highlight -->
+                <rect x="50" y="68" width="12" height="58" rx="6" fill="#FF6B6B" opacity="0.55" />
+                <!-- Recessed mail slot -->
+                <rect x="54" y="64" width="72" height="14" rx="7" fill="#1B1B24" />
+                <!-- Peeking crisp yellow envelope -->
+                <g class="peeking-letter">
+                  <polygon points="66,67 114,67 109,46 71,46" fill="#FFF3B0" stroke="#1B1B24" stroke-width="2.6" stroke-linejoin="round" />
+                  <path d="M71 47 L90 59 L109 47" fill="none" stroke="#1B1B24" stroke-width="2" />
+                </g>
+                <!-- Slot lip -->
+                <rect x="58" y="67.5" width="64" height="6" rx="3" fill="#FFD23F" />
+                <!-- Classic brass/yellow 2027 plate -->
+                <rect x="56" y="94" width="68" height="30" rx="8" fill="#FFD23F" stroke="#1B1B24" stroke-width="2.8" />
+                <text x="90" y="114" text-anchor="middle" fill="#1B1B24" font-family="Lilita One, sans-serif" font-size="18">2027</text>
+              </svg>
+            </div>
+
+            <h1 class="inbox-heading">Inbox</h1>
+            <p class="inbox-sub">Your personal red post box for friend mail</p>
+
+            <!-- Copyable Unique User ID Card -->
+            <div class="my-id-card">
+              <div class="my-id-info">
+                <span class="my-id-label">Your Unique ID</span>
+                <strong id="inbox-my-id" class="my-id-value">NY27-----</strong>
+              </div>
+              <button id="copy-my-id-btn" class="btn btn-gold btn-sm" type="button">Copy ID</button>
+            </div>
+            <div class="wall-meta-row">
+              <span id="inbox-quota-pill" class="meta-chip">0/20 sent</span>
+              <button id="inbox-logout-btn" class="text-chip" type="button">Sign out</button>
+            </div>
+          </section>
+
+          <!-- Received / Sent Tab Switcher -->
+          <div class="inbox-tabs" role="tablist" aria-label="Inbox folders">
+            <button id="inbox-tab-received" class="inbox-tab active" type="button" role="tab" aria-selected="true">
+              Received (<span id="inbox-received-count">0</span>)
+            </button>
+            <button id="inbox-tab-sent" class="inbox-tab" type="button" role="tab" aria-selected="false">
+              Sent (<span id="inbox-sent-count">0</span>)
+            </button>
+          </div>
+
+          <div id="inbox-list" class="inbox-list" aria-live="polite"></div>
+
+          <div id="inbox-empty" class="wall-empty hidden">
+            <p id="inbox-empty-text">No mail yet. Share your ID with a friend!</p>
+            <button id="inbox-send-friend-btn" class="btn btn-primary btn-sm" type="button">Send to a friend</button>
+          </div>
+        </div>
+      </main>
+
       <!-- ============ SCREEN 7 & 8: CARD MAKER (Teal) & PREVIEW (Violet) ============ -->
       <main id="screen-create" class="screen">
         <div class="create-page">
           <div class="wizard-top">
             <div class="wizard-head-row">
               <h1 class="wizard-title">Card Maker</h1>
-              <span id="wizard-quota-badge" class="meta-chip gold">0/3 used</span>
+              <span id="wizard-quota-badge" class="meta-chip gold">0/20 used</span>
             </div>
 
             <div class="wizard-progress wizard-progress-4" aria-label="Card creation steps">
@@ -341,8 +406,42 @@
             </p>
           </div>
 
-          <!-- Step 1: Write -->
+          <!-- Step 1: Write + Public Wall vs Send to Friend -->
           <section id="wizard-step-1" class="wizard-panel active">
+            <!-- Visibility Toggle -->
+            <div class="dest-toggle" role="radiogroup" aria-label="Where should this card go?">
+              <button id="dest-public-btn" class="dest-btn active" type="button" aria-pressed="true">
+                Public Wall
+              </button>
+              <button id="dest-friend-btn" class="dest-btn" type="button" aria-pressed="false">
+                Send to Friend
+              </button>
+            </div>
+
+            <!-- Friend Recipient Fields (visible when Send to Friend selected) -->
+            <div id="friend-fields" class="friend-fields hidden">
+              <label class="friend-field">
+                <span>Friend's Unique ID</span>
+                <input
+                  id="recipient-id-input"
+                  type="text"
+                  maxlength="14"
+                  placeholder="NY27-XXXXX"
+                  autocomplete="off"
+                />
+              </label>
+              <label class="friend-field">
+                <span>To / Dedication (shown on card)</span>
+                <input
+                  id="recipient-label-input"
+                  type="text"
+                  maxlength="50"
+                  placeholder="to my lovely friend Rupam"
+                />
+              </label>
+              <span id="recipient-error" class="inline-error" role="alert"></span>
+            </div>
+
             <div class="yellow-paper-editor">
               <label for="note-input" class="paper-label">Happy 2027!</label>
               <textarea
@@ -456,9 +555,9 @@
           </span>
         </button>
 
-        <button class="nav-btn" type="button" data-nav="mycards">
+        <button class="nav-btn" type="button" data-nav="inbox">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="3"/><path d="m3 7 9 6 9-6"/></svg>
-          <span>My Cards</span>
+          <span>Inbox</span>
         </button>
       </nav>
 
@@ -590,10 +689,15 @@
 
           <div class="card-open-meta">
             <span id="card-open-author" class="meta-chip"></span>
+            <span id="card-open-id" class="meta-chip id-chip"></span>
             <span id="card-open-shape" class="meta-chip"></span>
           </div>
 
           <div class="card-open-actions">
+            <button id="card-like-btn" class="action-pill like-pill" type="button">
+              <span id="card-like-heart">♡</span>
+              <span id="card-like-count">0</span>
+            </button>
             <button id="card-report-btn" class="action-pill" type="button">Report</button>
             <button id="card-admin-hide-btn" class="action-pill danger hidden" type="button">Hide card</button>
             <button id="card-delete-btn" class="action-pill subtle hidden" type="button">Delete</button>

@@ -1,45 +1,81 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model — Hello 2027 Greeting Card Wall
+// Assumed Data Model — Hello 2027 Greeting Card Wall & Mail
 // ===============================================================
 //
 // Collection: cards/{cardId}
-// Access: Public read for non-hidden cards; admins can read all.
+// Access:
+//   - Public non-hidden cards (`hidden == false` and visibility absent or 'public'):
+//     publicly readable.
+//   - Private non-hidden cards (`hidden == false` and visibility == 'private'):
+//     readable ONLY by author, matching recipient (via users/{uid}.publicId),
+//     or admin.
+//   - Hidden cards (`hidden == true`): admin read only.
 // PII Policy: NEVER store email or private user identifiers on cards.
-// Fields (strict allowlist, all required):
-//   - authorId:    string (1..128, immutable, must equal request.auth.uid on create)
-//   - authorName:  string (1..30, immutable)
-//   - note:        string (1..250, immutable)
-//   - shape:       string (enum: 'rectangle' | 'heart' | 'circle', immutable)
-//   - design:      map (exact keys below, immutable)
-//       - headerStyle: string (1..40)
-//       - headerText:  string (0..60)
-//       - bgColor:     string (1..40)
-//       - borderStyle: string (1..40)
-//       - fontFamily:  string (1..60)
-//   - stickers:    list (size <= 20, immutable)
-//                  NOTE: CEL cannot loop over arbitrary list elements;
-//                  keep each sticker item small client-side (e.g., short
-//                  emoji/ID string or compact {id,x,y,scale,rotation} map).
-//   - createdAt:   timestamp (immutable, must equal request.time on create)
-//   - hidden:      bool (must be false on create; admin-mutable only)
-//   - reportCount: int (>= 0, must be 0 on create; +1 via batched report or admin-mutable)
+// Fields (strict allowlist):
+//   Required:
+//     - authorId:          string (1..128, immutable, must equal request.auth.uid on create)
+//     - authorName:        string (1..30, immutable)
+//     - note:              string (1..250, immutable)
+//     - shape:             string (enum: 'rectangle' | 'heart' | 'circle', immutable)
+//     - design:            map (exact keys below, immutable)
+//         - headerStyle:   string (1..40)
+//         - headerText:    string (0..60)
+//         - bgColor:       string (1..40)
+//         - borderStyle:   string (1..40)
+//         - fontFamily:    string (1..60)
+//     - stickers:          list (size <= 20, immutable)
+//                          NOTE: CEL cannot loop over arbitrary list elements;
+//                          keep each sticker item small client-side.
+//     - createdAt:         timestamp (immutable, must equal request.time on create)
+//     - hidden:            bool (must be false on create; admin-mutable only)
+//     - reportCount:       int (0..1000000, must be 0 on create; +1 via batched report or admin-mutable)
+//   Optional (safely optional for backward compatibility with legacy cards):
+//     - authorPublicId:    string (1..24, ^[A-Za-z0-9_-]+$, immutable; must match
+//                          users/{uid}.publicId on create)
+//     - visibility:        string (enum: 'public' | 'private', immutable; defaults to 'public' if absent)
+//     - recipientPublicId: string (0..24, '' or ^[A-Za-z0-9_-]+$, immutable;
+//                          must be '' if public/absent; friend's NY27-... ID for private cards)
+//     - recipientLabel:    string (0..50, immutable)
+//     - likeCount:         int (0..1000000, must be 0 on create if present;
+//                          +/-1 via batched cardLikes toggle on non-hidden public cards, or admin-mutable)
 //
 // Collection: users/{uid}
 // Access: PRIVATE — owner or admin read only; owner create/update only; no delete.
-// Fields:
-//   - cardCount:   int (required, 0..3; 0 or 1 on create; +/-1 per update)
+// Fields (strict allowlist):
+//   - cardCount:   int (required, 0..20; 0 or 1 on create; +/-1 per card change)
 //   - updatedAt:   timestamp (required, must equal request.time on create/update)
+//   - publicId:    string (optional, 1..24, ^[A-Za-z0-9_-]+$, immutable once set;
+//                  must be owned by uid in userDirectory/{publicId})
 //   - emailHash:   string (optional, 1..128, immutable after create)
 //   - email:       string (optional, valid email, <= 254, immutable after create;
 //                  prefer omitting raw email or storing only emailHash)
 //
+// Collection: userDirectory/{publicId}
+// Access: Non-PII lookup table for addressing private mail to a friend's ID.
+//   - Read: authenticated users only.
+//   - Create: owner only, no overwrite, one publicId per user.
+//   - Update / Delete: denied.
+// Fields (strict allowlist, all required):
+//   - publicId:    string (1..24, ^[A-Za-z0-9_-]+$, must equal doc ID, immutable)
+//   - ownerUid:    string (1..128, must equal request.auth.uid, immutable)
+//   - createdAt:   timestamp (immutable, must equal request.time on create)
+//
+// Collection: cardLikes/{likeId}
+// Document ID: EXACT format `{cardId}_{uid}` (one like per user per public card)
+// Access: Owner or admin read; owner atomic create/delete; no update.
+// Fields (strict allowlist, all required):
+//   - cardId:      string (1..128, immutable, must reference a non-hidden public card on create)
+//   - userId:      string (1..128, immutable, must equal request.auth.uid on create)
+//   - createdAt:   timestamp (immutable, must equal request.time on create)
+//
 // Collection: reports/{reportId}
 // Document ID: EXACT format `{cardId}_{uid}` (one report per user per card)
-// Access: Admin read/update/delete only; authenticated non-author create only.
+// Access: Admin read/update/delete only; authenticated non-author create only
+//   on non-hidden public cards or private cards addressed to the reporter.
 // Fields (strict allowlist, all required):
-//   - cardId:      string (1..128, immutable, must reference an existing visible card)
+//   - cardId:      string (1..128, immutable, must reference a readable non-hidden card)
 //   - reporterId:  string (1..128, immutable, must equal request.auth.uid on create)
 //   - reason:      string (0..120, immutable for non-admins)
 //   - createdAt:   timestamp (immutable, must equal request.time on create)
@@ -52,34 +88,49 @@ rules_version = '2';
 // Client Batched Write Contract (for js/data-service.js)
 // ===============================================================
 //
-// 1. CREATE CARD (max 3 per user):
-//    Use a Firestore writeBatch():
-//    - First card (users/{uid} does not exist yet):
-//        batch.set(doc(db, 'cards', cardId), {
-//          authorId: user.uid,
-//          authorName,
-//          note,
-//          shape,       // 'rectangle' | 'heart' | 'circle'
-//          design: { headerStyle, headerText, bgColor, borderStyle, fontFamily },
-//          stickers,    // array, length <= 20
-//          createdAt: serverTimestamp(),
-//          hidden: false,
-//          reportCount: 0,
-//        });
-//        batch.set(doc(db, 'users', user.uid), {
-//          cardCount: 1,
-//          updatedAt: serverTimestamp(),
-//          // optional: emailHash (preferred over raw email)
-//        });
-//    - Subsequent cards (users/{uid} already exists with cardCount in 0..2):
-//        batch.set(doc(db, 'cards', cardId), { ...same card payload... });
-//        batch.update(doc(db, 'users', user.uid), {
-//          cardCount: increment(1),
-//          updatedAt: serverTimestamp(),
-//        });
-//    NOTE: Do NOT modify email/emailHash on update.
+// 1. CLAIM FRIEND PUBLIC ID (once per user, batch recommended):
+//      batch.set(doc(db, 'userDirectory', publicId), {
+//        publicId,
+//        ownerUid: user.uid,
+//        createdAt: serverTimestamp(),
+//      });
+//      // If users/{uid} does not exist yet:
+//      batch.set(doc(db, 'users', user.uid), {
+//        cardCount: 0,
+//        publicId,
+//        updatedAt: serverTimestamp(),
+//      });
+//      // Or if users/{uid} already exists without publicId:
+//      batch.update(doc(db, 'users', user.uid), {
+//        publicId,
+//        updatedAt: serverTimestamp(),
+//      });
+//    (Sequential write of userDirectory FIRST, then users/{uid}, also works.)
 //
-// 2. DELETE CARD (author deleting own card):
+// 2. CREATE CARD (max 20 per user; include authorPublicId if claimed):
+//    Use a Firestore writeBatch():
+//      batch.set(doc(db, 'cards', cardId), {
+//        authorId: user.uid,
+//        authorName,
+//        note,
+//        shape,              // 'rectangle' | 'heart' | 'circle'
+//        design: { headerStyle, headerText, bgColor, borderStyle, fontFamily },
+//        stickers,           // array, length <= 20
+//        createdAt: serverTimestamp(),
+//        hidden: false,
+//        reportCount: 0,
+//        // New fields:
+//        authorPublicId,     // optional; if set must match users/{uid}.publicId
+//        visibility,         // 'public' | 'private'
+//        recipientPublicId,  // '' for public cards; friend ID for private cards
+//        recipientLabel,     // 0..50 chars
+//        likeCount: 0,
+//      });
+//      // Plus users/{uid} cardCount = 1 (create) or increment(1) (update)
+//      // with updatedAt: serverTimestamp() (and optional first-time publicId
+//      // if userDirectory/{publicId} exists/is created in the same batch).
+//
+// 3. DELETE CARD (author deleting own card):
 //    Use a Firestore writeBatch():
 //      batch.delete(doc(db, 'cards', cardId));
 //      batch.update(doc(db, 'users', user.uid), {
@@ -88,32 +139,51 @@ rules_version = '2';
 //      });
 //    (Admin deleting another user's card may call deleteDoc directly.)
 //
-// 3. REPORT CARD (signed-in non-author, one report per user per card):
+// 4. LIKE / UNLIKE PUBLIC CARD (non-hidden public cards only):
+//    const likeId = `${cardId}_${user.uid}`;
+//    Like (batch):
+//      batch.set(doc(db, 'cardLikes', likeId), {
+//        cardId,
+//        userId: user.uid,
+//        createdAt: serverTimestamp(),
+//      });
+//      batch.update(doc(db, 'cards', cardId), { likeCount: increment(1) });
+//    Unlike (batch):
+//      batch.delete(doc(db, 'cardLikes', likeId));
+//      batch.update(doc(db, 'cards', cardId), { likeCount: increment(-1) });
+//
+// 5. REPORT CARD (signed-in non-author, one report per user per card):
 //    const reportId = `${cardId}_${user.uid}`;
 //    Use a Firestore writeBatch():
 //      batch.set(doc(db, 'reports', reportId), {
 //        cardId,
 //        reporterId: user.uid,
-//        reason,      // string, 0..120 chars
+//        reason,             // string, 0..120 chars
 //        createdAt: serverTimestamp(),
 //      });
-//      batch.update(doc(db, 'cards', cardId), {
-//        reportCount: increment(1),
-//      });
+//      batch.update(doc(db, 'cards', cardId), { reportCount: increment(1) });
 //
-// 4. ADMIN MODERATION (hide / restore / reset reportCount):
+// 6. ADMIN MODERATION (hide / restore / reset reportCount / adjust likeCount):
 //    updateDoc(doc(db, 'cards', cardId), {
-//      hidden: true,       // or false to restore
-//      reportCount: 0,     // optional int >= 0
+//      hidden: true,         // or false to restore
+//      reportCount: 0,       // optional int 0..1000000
+//      likeCount: 0,         // optional int 0..1000000
 //    });
 //
-// 5. PUBLIC WALL QUERY (must filter hidden == false):
-//    query(
-//      collection(db, 'cards'),
-//      where('hidden', '==', false),
-//      orderBy('createdAt', 'desc'),
-//      limit(50)
-//    );
+// 7. REQUIRED QUERY FILTERS (non-admins):
+//    - Public wall:
+//        where('hidden', '==', false),
+//        where('visibility', '==', 'public'),
+//        orderBy('likeCount', 'desc'),   // optional sort
+//        orderBy('createdAt', 'desc')
+//    - Private inbox (add hidden composite index if used):
+//        where('hidden', '==', false),
+//        where('recipientPublicId', '==', myPublicId),
+//        orderBy('createdAt', 'desc')
+//    - My sent cards (add hidden composite index if used):
+//        where('hidden', '==', false),
+//        where('authorId', '==', user.uid),
+//        orderBy('createdAt', 'desc')
 //
 // ===============================================================
 
@@ -156,6 +226,18 @@ service cloud.firestore {
         val.size() <= maxLen;
     }
 
+    function isValidPublicId(val) {
+      return isValidString(val, 1, 24) &&
+        val.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isValidOptionalRecipientPublicId(val) {
+      return val is string && (
+        val == '' ||
+        (val.size() <= 24 && val.matches('^[A-Za-z0-9_-]+$'))
+      );
+    }
+
     function isValidEmail(email) {
       return email is string &&
         email.size() <= 254 &&
@@ -178,12 +260,40 @@ service cloud.firestore {
         isValidString(design.fontFamily, 1, 60);
     }
 
+    function isPublicCardData(data) {
+      return data.hidden == false &&
+        (!('visibility' in data) || data.visibility == 'public');
+    }
+
+    function isCardRecipient(data) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() &&
+        ('recipientPublicId' in data) &&
+        data.recipientPublicId is string &&
+        data.recipientPublicId.size() > 0 &&
+        exists(userPath) &&
+        ('publicId' in get(userPath).data) &&
+        get(userPath).data.publicId is string &&
+        get(userPath).data.publicId == data.recipientPublicId;
+    }
+
+    function ownsPublicIdDirectory(uid, publicId) {
+      let dirPath = /databases/$(database)/documents/userDirectory/$(publicId);
+      return existsAfter(dirPath) &&
+        getAfter(dirPath).data.publicId == publicId &&
+        getAfter(dirPath).data.ownerUid == uid;
+    }
+
+    function getLikeCount(data) {
+      return ('likeCount' in data) ? data.likeCount : 0;
+    }
+
     // -----------------------------------------------------------
     // Domain Validators (invoked on BOTH create and update)
     // -----------------------------------------------------------
 
     function isValidCard(data) {
-      let fields = [
+      let required = [
         'authorId',
         'authorName',
         'note',
@@ -194,8 +304,24 @@ service cloud.firestore {
         'hidden',
         'reportCount'
       ];
-      return hasRequiredFields(data, fields) &&
-        hasOnlyAllowedFields(data, fields) &&
+      let allowed = [
+        'authorId',
+        'authorName',
+        'note',
+        'shape',
+        'design',
+        'stickers',
+        'createdAt',
+        'hidden',
+        'reportCount',
+        'authorPublicId',
+        'visibility',
+        'recipientPublicId',
+        'recipientLabel',
+        'likeCount'
+      ];
+      return hasRequiredFields(data, required) &&
+        hasOnlyAllowedFields(data, allowed) &&
         isValidString(data.authorId, 1, 128) &&
         isValidString(data.authorName, 1, 30) &&
         isValidString(data.note, 1, 250) &&
@@ -206,20 +332,52 @@ service cloud.firestore {
         data.hidden is bool &&
         data.reportCount is int &&
         data.reportCount >= 0 &&
-        data.reportCount <= 1000000;
+        data.reportCount <= 1000000 &&
+        (!('authorPublicId' in data) || isValidPublicId(data.authorPublicId)) &&
+        (!('visibility' in data) || data.visibility in ['public', 'private']) &&
+        (!('recipientPublicId' in data) || isValidOptionalRecipientPublicId(data.recipientPublicId)) &&
+        (
+          (('visibility' in data) && data.visibility == 'private') ||
+          !('recipientPublicId' in data) ||
+          data.recipientPublicId == ''
+        ) &&
+        (!('recipientLabel' in data) || isValidString(data.recipientLabel, 0, 50)) &&
+        (
+          !('likeCount' in data) ||
+          (data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 1000000)
+        );
     }
 
     function isValidUser(data) {
       let required = ['cardCount', 'updatedAt'];
-      let allowed = ['cardCount', 'updatedAt', 'emailHash', 'email'];
+      let allowed = ['cardCount', 'updatedAt', 'publicId', 'emailHash', 'email'];
       return hasRequiredFields(data, required) &&
         hasOnlyAllowedFields(data, allowed) &&
         data.cardCount is int &&
         data.cardCount >= 0 &&
-        data.cardCount <= 3 &&
+        data.cardCount <= 20 &&
         data.updatedAt is timestamp &&
+        (!('publicId' in data) || isValidPublicId(data.publicId)) &&
         (!('emailHash' in data) || isValidString(data.emailHash, 1, 128)) &&
         (!('email' in data) || isValidEmail(data.email));
+    }
+
+    function isValidUserDirectory(data) {
+      let fields = ['publicId', 'ownerUid', 'createdAt'];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isValidPublicId(data.publicId) &&
+        isValidString(data.ownerUid, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCardLike(data) {
+      let fields = ['cardId', 'userId', 'createdAt'];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isValidString(data.cardId, 1, 128) &&
+        isValidString(data.userId, 1, 128) &&
+        data.createdAt is timestamp;
     }
 
     function isValidReport(data) {
@@ -236,20 +394,27 @@ service cloud.firestore {
     // Atomic Cross-Document Consistency Checks
     // -----------------------------------------------------------
 
-    function isValidCardCountIncrementOnCreate() {
+    function isValidCardCreateConsistency() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return existsAfter(userPath) &&
         getAfter(userPath).data.cardCount is int &&
         getAfter(userPath).data.cardCount >= 1 &&
-        getAfter(userPath).data.cardCount <= 3 &&
+        getAfter(userPath).data.cardCount <= 20 &&
         (
           (!exists(userPath) && getAfter(userPath).data.cardCount == 1) ||
           (
             exists(userPath) &&
             get(userPath).data.cardCount is int &&
             get(userPath).data.cardCount >= 0 &&
-            get(userPath).data.cardCount < 3 &&
+            get(userPath).data.cardCount < 20 &&
             getAfter(userPath).data.cardCount == get(userPath).data.cardCount + 1
+          )
+        ) &&
+        (
+          !('authorPublicId' in request.resource.data) ||
+          (
+            ('publicId' in getAfter(userPath).data) &&
+            getAfter(userPath).data.publicId == request.resource.data.authorPublicId
           )
         );
     }
@@ -259,7 +424,7 @@ service cloud.firestore {
       return isAdmin() &&
         isValidCard(request.resource.data) &&
         changed.size() > 0 &&
-        changed.hasOnly(['hidden', 'reportCount']);
+        changed.hasOnly(['hidden', 'reportCount', 'likeCount']);
     }
 
     function isValidCardReportIncrement(cardId) {
@@ -268,6 +433,7 @@ service cloud.firestore {
       return isAuthenticated() &&
         request.auth.uid != resource.data.authorId &&
         resource.data.hidden == false &&
+        (isPublicCardData(resource.data) || isCardRecipient(resource.data)) &&
         isValidCard(request.resource.data) &&
         changed.hasOnly(['reportCount']) &&
         request.resource.data.reportCount == resource.data.reportCount + 1 &&
@@ -277,27 +443,65 @@ service cloud.firestore {
         getAfter(reportPath).data.reporterId == request.auth.uid;
     }
 
+    function isValidCardLikeToggle(cardId) {
+      let likePath = /databases/$(database)/documents/cardLikes/$(cardId + '_' + request.auth.uid);
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let prevLikes = getLikeCount(resource.data);
+      let newLikes = request.resource.data.likeCount;
+      return isAuthenticated() &&
+        isPublicCardData(resource.data) &&
+        isValidCard(request.resource.data) &&
+        ('likeCount' in request.resource.data) &&
+        changed.hasOnly(['likeCount']) &&
+        (
+          (
+            newLikes == prevLikes + 1 &&
+            !exists(likePath) &&
+            existsAfter(likePath) &&
+            getAfter(likePath).data.cardId == cardId &&
+            getAfter(likePath).data.userId == request.auth.uid
+          ) ||
+          (
+            prevLikes >= 1 &&
+            newLikes == prevLikes - 1 &&
+            exists(likePath) &&
+            !existsAfter(likePath)
+          )
+        );
+    }
+
     // -----------------------------------------------------------
     // Collection: cards/{cardId}
     // -----------------------------------------------------------
     match /cards/{cardId} {
-      // Public wall read: only non-hidden cards; admins may read all.
-      // Public list queries MUST include: where('hidden', '==', false)
-      allow read: if resource.data.hidden == false || isAdmin();
+      // Non-hidden public cards are publicly readable.
+      // Non-hidden private cards are readable ONLY by author, recipient, or admin.
+      // Hidden cards are admin-only.
+      allow read: if isAdmin() || (
+        resource.data.hidden == false && (
+          !('visibility' in resource.data) ||
+          resource.data.visibility == 'public' ||
+          (isAuthenticated() && resource.data.authorId == request.auth.uid) ||
+          isCardRecipient(resource.data)
+        )
+      );
 
-      // Create: signed-in author, strict schema, no email, max 3 cards
+      // Create: signed-in author, strict schema, no PII, max 20 cards
       // enforced atomically via users/{uid}.cardCount in the same batch.
       allow create: if isAuthenticated() &&
         isValidCard(request.resource.data) &&
         request.resource.data.authorId == request.auth.uid &&
         request.resource.data.hidden == false &&
         request.resource.data.reportCount == 0 &&
+        (!('likeCount' in request.resource.data) || request.resource.data.likeCount == 0) &&
         request.resource.data.createdAt == request.time &&
-        isValidCardCountIncrementOnCreate();
+        isValidCardCreateConsistency();
 
-      // Update: ONLY admin moderation (hidden/reportCount) OR non-author
-      // atomic reportCount +1 paired with reports/{cardId}_{uid} creation.
-      allow update: if isValidAdminCardUpdate() || isValidCardReportIncrement(cardId);
+      // Update: ONLY admin moderation, non-author atomic reportCount +1,
+      // or authenticated atomic likeCount +/-1 on non-hidden public cards.
+      allow update: if isValidAdminCardUpdate() ||
+        isValidCardReportIncrement(cardId) ||
+        isValidCardLikeToggle(cardId);
 
       // Delete: card author or admin.
       allow delete: if isAuthenticated() &&
@@ -313,15 +517,80 @@ service cloud.firestore {
       allow create: if isOwner(uid) &&
         isValidUser(request.resource.data) &&
         (request.resource.data.cardCount == 0 || request.resource.data.cardCount == 1) &&
-        request.resource.data.updatedAt == request.time;
+        request.resource.data.updatedAt == request.time &&
+        (!('publicId' in request.resource.data) || ownsPublicIdDirectory(uid, request.resource.data.publicId));
 
       allow update: if isOwner(uid) &&
         isValidUser(request.resource.data) &&
         request.resource.data.updatedAt == request.time &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cardCount', 'updatedAt']) &&
-        math.abs(request.resource.data.cardCount - resource.data.cardCount) == 1;
+        (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cardCount', 'updatedAt']) &&
+            math.abs(request.resource.data.cardCount - resource.data.cardCount) == 1
+          ) ||
+          (
+            !('publicId' in resource.data) &&
+            ('publicId' in request.resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['publicId', 'updatedAt', 'cardCount']) &&
+            (
+              request.resource.data.cardCount == resource.data.cardCount ||
+              math.abs(request.resource.data.cardCount - resource.data.cardCount) == 1
+            ) &&
+            ownsPublicIdDirectory(uid, request.resource.data.publicId)
+          )
+        );
 
       allow delete: if false;
+    }
+
+    // -----------------------------------------------------------
+    // Collection: userDirectory/{publicId} (Non-PII Friend ID Lookup)
+    // -----------------------------------------------------------
+    match /userDirectory/{publicId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        isValidUserDirectory(request.resource.data) &&
+        request.resource.data.publicId == publicId &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        !exists(/databases/$(database)/documents/userDirectory/$(publicId)) &&
+        (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+          !('publicId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.publicId == publicId
+        );
+
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------
+    // Collection: cardLikes/{likeId}
+    // -----------------------------------------------------------
+    match /cardLikes/{likeId} {
+      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || isAdmin();
+
+      allow create: if isAuthenticated() &&
+        isValidCardLike(request.resource.data) &&
+        request.resource.data.userId == request.auth.uid &&
+        likeId == request.resource.data.cardId + '_' + request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        !exists(/databases/$(database)/documents/cardLikes/$(likeId)) &&
+        exists(/databases/$(database)/documents/cards/$(request.resource.data.cardId)) &&
+        isPublicCardData(get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data) &&
+        getAfter(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data.likeCount ==
+          getLikeCount(get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data) + 1;
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        (
+          !exists(/databases/$(database)/documents/cards/$(resource.data.cardId)) ||
+          !existsAfter(/databases/$(database)/documents/cards/$(resource.data.cardId)) ||
+          getAfter(/databases/$(database)/documents/cards/$(resource.data.cardId)).data.likeCount ==
+            getLikeCount(get(/databases/$(database)/documents/cards/$(resource.data.cardId)).data) - 1
+        );
     }
 
     // -----------------------------------------------------------
@@ -339,6 +608,10 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/cards/$(request.resource.data.cardId)) &&
         get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data.hidden == false &&
         get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data.authorId != request.auth.uid &&
+        (
+          isPublicCardData(get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data) ||
+          isCardRecipient(get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data)
+        ) &&
         getAfter(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data.reportCount ==
           get(/databases/$(database)/documents/cards/$(request.resource.data.cardId)).data.reportCount + 1;
 

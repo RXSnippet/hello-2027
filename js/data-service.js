@@ -1,5 +1,8 @@
 /**
  * Hello 2027 — Dual-Mode Data Service
+ * Features: Unique shareable user IDs (NY27-XXXXX), Public Wall sorted by Likes,
+ * Heart Likes toggle, Private Friend Mail Inbox (Received + Sent), and
+ * custom "To" dedication lines.
  * - DEMO MODE: 100% localStorage (`hello2027_demo_*`). Never writes to Firestore.
  * - REAL MODE: Firebase Auth (Email Link, no password) + Cloud Firestore with
  *   batched writes matching `firestore.rules`.
@@ -8,16 +11,63 @@ import { APP_CONFIG, FIREBASE_CONFIG, isFirebaseConfigured } from './config.js';
 import { buildSeedCards } from './seed-cards.js';
 import { cleanPlainText } from './safety.js';
 
-const DEMO_CARDS_KEY = 'hello2027_demo_cards_v4';
-const DEMO_USER_KEY = 'hello2027_demo_user_v1';
+const DEMO_CARDS_KEY = 'hello2027_demo_cards_v5';
+const DEMO_USER_KEY = 'hello2027_demo_user_v2';
 const DEMO_REPORTS_KEY = 'hello2027_demo_reports_v1';
+const DEMO_LIKES_KEY = 'hello2027_demo_likes_v1';
 const DEMO_ADMIN_KEY = 'hello2027_demo_admin_v1';
 const EMAIL_LINK_KEY = 'hello2027_email_for_signin';
+
+const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function normalizePublicId(raw) {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!cleaned) return '';
+  const body = cleaned.startsWith('NY27') ? cleaned.slice(4) : cleaned;
+  if (body.length < 4 || body.length > 8) return '';
+  return `NY27-${body}`;
+}
+
+export function isValidPublicIdFormat(raw) {
+  return Boolean(normalizePublicId(raw));
+}
+
+function generatePublicIdFromSeed(seedStr) {
+  // Deterministic 5-char unambiguous code (e.g., NY27-R8K2P)
+  let h1 = 5381;
+  let h2 = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    const ch = seedStr.charCodeAt(i);
+    h1 = ((h1 * 33) ^ ch) >>> 0;
+    h2 = Math.imul(h2 ^ ch, 16777619) >>> 0;
+  }
+  let code = '';
+  let state = (h1 ^ (h2 << 1)) >>> 0;
+  for (let i = 0; i < 5; i++) {
+    code += ID_ALPHABET[state % ID_ALPHABET.length];
+    state = Math.imul(state ^ (h2 >>> (i * 3)), 2654435761) >>> 0;
+  }
+  return `NY27-${code}`;
+}
+
+function generateRandomPublicId() {
+  let code = '';
+  const buf = new Uint32Array(5);
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < 5; i++) buf[i] = Math.floor(Math.random() * 0xffffffff);
+  }
+  for (let i = 0; i < 5; i++) code += ID_ALPHABET[buf[i] % ID_ALPHABET.length];
+  return `NY27-${code}`;
+}
 
 class DataService {
   constructor() {
     this.mode = 'demo'; // 'demo' | 'firebase'
-    this.fb = null; // modular SDK handles
+    this.fb = null;
     this.auth = null;
     this.db = null;
     this.currentUser = null;
@@ -44,6 +94,7 @@ class DataService {
     this.mode = 'demo';
     this._ensureDemoSeeded();
     this.currentUser = this._loadDemoUser();
+    if (this.currentUser) this._ensureDemoWelcomeMail(this.currentUser);
     this.isAdmin = this.demoAdmin;
     return { mode: 'demo', user: this.currentUser };
   }
@@ -52,6 +103,7 @@ class DataService {
     this.mode = 'demo';
     this._ensureDemoSeeded();
     this.currentUser = this._loadDemoUser();
+    if (this.currentUser) this._ensureDemoWelcomeMail(this.currentUser);
     this.isAdmin = this.demoAdmin;
   }
 
@@ -84,6 +136,40 @@ class DataService {
     }
   }
 
+  _ensureDemoWelcomeMail(user) {
+    if (!user?.publicId) return;
+    const welcomeId = `welcome-mail-${user.publicId}`;
+    const cards = this._loadDemoCards();
+    if (cards.some((c) => c.id === welcomeId)) return;
+    const welcomeCard = {
+      id: welcomeId,
+      authorId: 'sample-u1',
+      authorPublicId: 'NY27-RUP01',
+      authorName: 'Rupam Sadhukhan',
+      visibility: 'private',
+      recipientPublicId: user.publicId,
+      recipientLabel: 'to my lovely friend',
+      likeCount: 0,
+      note: 'Welcome to Hello 2027! Share your unique ID from this red post box so friends can send greeting cards straight to your Inbox.',
+      shape: 'rectangle',
+      design: {
+        headerStyle: 'cover',
+        headerText: 'HAPPY NEW YEAR',
+        bgColor: '#FF5A2C',
+        borderStyle: 'solid',
+        fontFamily: 'editorial',
+      },
+      stickers: [
+        { id: 'w1', emoji: 'sparkle-gold', x: 80, y: 18, scale: 0.9, rotate: 0 },
+        { id: 'w2', emoji: 'heart-soft', x: 20, y: 80, scale: 0.85, rotate: -6 },
+      ],
+      createdAt: Date.now() - 2 * 60 * 1000,
+      hidden: false,
+      reportCount: 0,
+    };
+    this._saveDemoCards([welcomeCard, ...cards]);
+  }
+
   _loadDemoCards() {
     try {
       const raw = localStorage.getItem(DEMO_CARDS_KEY);
@@ -93,7 +179,15 @@ class DataService {
         return seed;
       }
       const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? arr : buildSeedCards();
+      if (!Array.isArray(arr)) return buildSeedCards();
+      return arr.map((c) => ({
+        visibility: 'public',
+        recipientPublicId: '',
+        recipientLabel: '',
+        authorPublicId: 'NY27-GUEST',
+        likeCount: 0,
+        ...c,
+      }));
     } catch {
       return buildSeedCards();
     }
@@ -107,25 +201,47 @@ class DataService {
     }
   }
 
+  _loadDemoLikes() {
+    try {
+      const raw = localStorage.getItem(DEMO_LIKES_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  _saveDemoLikes(map) {
+    try {
+      localStorage.setItem(DEMO_LIKES_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+
   _loadDemoUser() {
     try {
       const raw = localStorage.getItem(DEMO_USER_KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const u = JSON.parse(raw);
+      if (!u.publicId) u.publicId = generatePublicIdFromSeed(u.uid || 'guest');
+      return u;
     } catch {
       return null;
     }
   }
 
   _saveDemoUser(email = 'demo@hello2027.local') {
-    // Internal uid only — email is never placed on public card documents
-    const uid = `demo-${this._simpleHash(email.trim().toLowerCase())}`;
-    const user = { uid, isDemo: true, displayLabel: 'Signed in' };
+    const cleanEmail = email.trim().toLowerCase();
+    const uid = `demo-${this._simpleHash(cleanEmail)}`;
+    const publicId = generatePublicIdFromSeed(cleanEmail);
+    const user = { uid, publicId, isDemo: true, displayLabel: 'Signed in' };
     try {
       localStorage.setItem(DEMO_USER_KEY, JSON.stringify(user));
     } catch {
       // ignore
     }
     this.currentUser = user;
+    this._ensureDemoWelcomeMail(user);
     return user;
   }
 
@@ -146,6 +262,7 @@ class DataService {
   resetDemoData() {
     try {
       localStorage.removeItem(DEMO_REPORTS_KEY);
+      localStorage.removeItem(DEMO_LIKES_KEY);
       localStorage.removeItem(DEMO_USER_KEY);
       localStorage.setItem(DEMO_CARDS_KEY, JSON.stringify(buildSeedCards()));
     } catch {
@@ -173,7 +290,6 @@ class DataService {
     this.auth = authMod.getAuth(app);
     this.db = fsMod.getFirestore(app);
 
-    // Complete email-link sign-in if returning from email link
     if (authMod.isSignInWithEmailLink(this.auth, window.location.href)) {
       let email = '';
       try {
@@ -198,15 +314,62 @@ class DataService {
     await new Promise((resolve) => {
       const unsub = authMod.onAuthStateChanged(this.auth, async (user) => {
         unsub();
-        this.currentUser = user ? { uid: user.uid, isDemo: false, displayLabel: 'Signed in' } : null;
         if (user) {
+          const publicId = await this._ensureFirebasePublicId(user.uid);
+          this.currentUser = { uid: user.uid, publicId, isDemo: false, displayLabel: 'Signed in' };
           this.isAdmin = await this._checkFirebaseAdmin(user);
         } else {
+          this.currentUser = null;
           this.isAdmin = false;
         }
         resolve();
       });
     });
+  }
+
+  async _ensureFirebasePublicId(uid) {
+    const { fsMod } = this.fb;
+    const userRef = fsMod.doc(this.db, 'users', uid);
+    const snap = await fsMod.getDoc(userRef);
+    if (snap.exists() && snap.data().publicId) {
+      return snap.data().publicId;
+    }
+
+    // Reserve a unique NY27-XXXXX publicId in userDirectory + save on users/{uid}
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate =
+        attempt === 0 ? generatePublicIdFromSeed(uid) : generateRandomPublicId();
+      const dirRef = fsMod.doc(this.db, 'userDirectory', candidate);
+      try {
+        const dirSnap = await fsMod.getDoc(dirRef);
+        if (dirSnap.exists() && dirSnap.data().ownerUid !== uid) continue;
+        const batch = fsMod.writeBatch(this.db);
+        if (!dirSnap.exists()) {
+          batch.set(dirRef, {
+            publicId: candidate,
+            ownerUid: uid,
+            createdAt: fsMod.serverTimestamp(),
+          });
+        }
+        if (!snap.exists()) {
+          batch.set(userRef, {
+            cardCount: 0,
+            publicId: candidate,
+            updatedAt: fsMod.serverTimestamp(),
+          });
+        } else {
+          batch.update(userRef, {
+            publicId: candidate,
+            updatedAt: fsMod.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        return candidate;
+      } catch {
+        // retry on collision
+      }
+    }
+    return generatePublicIdFromSeed(uid);
   }
 
   async _checkFirebaseAdmin(user) {
@@ -264,7 +427,7 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     CARDS: FETCH / PAGINATE / MY CARDS / QUOTA
+     CARDS: QUOTA / PUBLIC WALL (SORTED BY LIKES) / INBOX
      -------------------------------------------------------------------------- */
   async getUserCardCount() {
     if (!this.currentUser) return 0;
@@ -276,16 +439,97 @@ class DataService {
     return snap.exists() ? Number(snap.data().cardCount || 0) : 0;
   }
 
-  async fetchWallPage({ reset = false, onlyMine = false } = {}) {
+  async getLikedCardIds() {
+    if (!this.currentUser) return new Set();
+    if (this.isDemo()) {
+      const likes = this._loadDemoLikes();
+      const set = new Set();
+      const suffix = `_${this.currentUser.uid}`;
+      for (const k of Object.keys(likes)) {
+        if (likes[k] && k.endsWith(suffix)) {
+          set.add(k.slice(0, -suffix.length));
+        }
+      }
+      return set;
+    }
+    const { fsMod } = this.fb;
+    const q = fsMod.query(
+      fsMod.collection(this.db, 'cardLikes'),
+      fsMod.where('userId', '==', this.currentUser.uid)
+    );
+    const snap = await fsMod.getDocs(q);
+    return new Set(snap.docs.map((d) => d.data().cardId));
+  }
+
+  async toggleLike(card) {
+    if (!this.currentUser) {
+      throw new Error('Sign in with your email to like a note.');
+    }
+    if ((card.visibility || 'public') !== 'public') {
+      throw new Error('Only public notes can be liked.');
+    }
+
+    const likeKey = `${card.id}_${this.currentUser.uid}`;
+
+    if (this.isDemo()) {
+      const likes = this._loadDemoLikes();
+      const currentlyLiked = Boolean(likes[likeKey]);
+      const nextLiked = !currentlyLiked;
+      if (nextLiked) likes[likeKey] = true;
+      else delete likes[likeKey];
+      this._saveDemoLikes(likes);
+
+      let nextCount = Number(card.likeCount || 0);
+      const cards = this._loadDemoCards().map((c) => {
+        if (c.id !== card.id) return c;
+        nextCount = Math.max(0, Number(c.likeCount || 0) + (nextLiked ? 1 : -1));
+        return { ...c, likeCount: nextCount };
+      });
+      this._saveDemoCards(cards);
+      return { liked: nextLiked, likeCount: nextCount };
+    }
+
+    const { fsMod } = this.fb;
+    const likeRef = fsMod.doc(this.db, 'cardLikes', likeKey);
+    const cardRef = fsMod.doc(this.db, 'cards', card.id);
+    const likeSnap = await fsMod.getDoc(likeRef);
+    const nextLiked = !likeSnap.exists();
+
+    const batch = fsMod.writeBatch(this.db);
+    if (nextLiked) {
+      batch.set(likeRef, {
+        cardId: card.id,
+        userId: this.currentUser.uid,
+        createdAt: fsMod.serverTimestamp(),
+      });
+      batch.update(cardRef, {
+        likeCount: fsMod.increment(1),
+      });
+    } else {
+      batch.delete(likeRef);
+      batch.update(cardRef, {
+        likeCount: fsMod.increment(-1),
+      });
+    }
+    await batch.commit();
+    const nextCount = Math.max(0, Number(card.likeCount || 0) + (nextLiked ? 1 : -1));
+    return { liked: nextLiked, likeCount: nextCount };
+  }
+
+  async fetchWallPage({ reset = false } = {}) {
     if (reset) this.lastWallCursor = null;
 
     if (this.isDemo()) {
-      let list = this._loadDemoCards().slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      if (onlyMine) {
-        list = this.currentUser ? list.filter((c) => c.authorId === this.currentUser.uid) : [];
-      } else if (!this.isAdmin) {
-        list = list.filter((c) => !c.hidden);
-      }
+      let list = this._loadDemoCards().filter((c) => (c.visibility || 'public') === 'public');
+      if (!this.isAdmin) list = list.filter((c) => !c.hidden);
+
+      // Sort Public Wall by LIKES descending, then newest first
+      list.sort((a, b) => {
+        const diff = Number(b.likeCount || 0) - Number(a.likeCount || 0);
+        if (diff !== 0) return diff;
+        return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+      });
+
       const start = reset ? 0 : this.lastWallCursor || 0;
       const slice = list.slice(start, start + APP_CONFIG.wallPageSize);
       this.lastWallCursor = start + slice.length;
@@ -298,12 +542,11 @@ class DataService {
 
     const { fsMod } = this.fb;
     const constraints = [];
-    if (onlyMine) {
-      if (!this.currentUser) return { cards: [], total: 0, hasMore: false };
-      constraints.push(fsMod.where('authorId', '==', this.currentUser.uid));
-    } else if (!this.isAdmin) {
+    if (!this.isAdmin) {
       constraints.push(fsMod.where('hidden', '==', false));
     }
+    constraints.push(fsMod.where('visibility', '==', 'public'));
+    constraints.push(fsMod.orderBy('likeCount', 'desc'));
     constraints.push(fsMod.orderBy('createdAt', 'desc'));
     if (!reset && this.lastWallCursor) {
       constraints.push(fsMod.startAfter(this.lastWallCursor));
@@ -312,7 +555,7 @@ class DataService {
 
     const q = fsMod.query(fsMod.collection(this.db, 'cards'), ...constraints);
     const snap = await fsMod.getDocs(q);
-    const cards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const cards = snap.docs.map((d) => ({ id: d.id, likeCount: 0, ...d.data() }));
     this.lastWallCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : this.lastWallCursor;
     return {
       cards,
@@ -321,8 +564,57 @@ class DataService {
     };
   }
 
+  async fetchInbox() {
+    if (!this.currentUser) return { received: [], sent: [] };
+
+    if (this.isDemo()) {
+      const all = this._loadDemoCards();
+      const myPubId = String(this.currentUser.publicId || '').toUpperCase();
+      const received = all
+        .filter(
+          (c) =>
+            !c.hidden &&
+            c.visibility === 'private' &&
+            String(c.recipientPublicId || '').toUpperCase() === myPubId
+        )
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+      const sent = all
+        .filter((c) => c.authorId === this.currentUser.uid)
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+      return { received, sent };
+    }
+
+    const { fsMod } = this.fb;
+    const [recSnap, sentSnap] = await Promise.all([
+      fsMod.getDocs(
+        fsMod.query(
+          fsMod.collection(this.db, 'cards'),
+          fsMod.where('hidden', '==', false),
+          fsMod.where('recipientPublicId', '==', this.currentUser.publicId),
+          fsMod.orderBy('createdAt', 'desc'),
+          fsMod.limit(50)
+        )
+      ),
+      fsMod.getDocs(
+        fsMod.query(
+          fsMod.collection(this.db, 'cards'),
+          fsMod.where('hidden', '==', false),
+          fsMod.where('authorId', '==', this.currentUser.uid),
+          fsMod.orderBy('createdAt', 'desc'),
+          fsMod.limit(50)
+        )
+      ),
+    ]);
+    return {
+      received: recSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      sent: sentSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    };
+  }
+
   /* --------------------------------------------------------------------------
-     CREATE CARD (atomic max-3 enforcement matching firestore.rules!)
+     CREATE CARD (public upload OR send directly to friend's unique ID)
      -------------------------------------------------------------------------- */
   async createCard(draft) {
     if (!this.currentUser) {
@@ -331,12 +623,38 @@ class DataService {
 
     const count = await this.getUserCardCount();
     if (count >= APP_CONFIG.maxCardsPerEmail) {
-      throw new Error(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per email.`);
+      throw new Error(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per account.`);
+    }
+
+    const visibility = draft.visibility === 'private' ? 'private' : 'public';
+    const recipientPublicId =
+      visibility === 'private' ? normalizePublicId(draft.recipientPublicId) : '';
+    const recipientLabel =
+      visibility === 'private'
+        ? cleanPlainText(draft.recipientLabel || '', APP_CONFIG.maxRecipientLabelLength)
+        : '';
+
+    if (visibility === 'private' && !recipientPublicId) {
+      throw new Error("Please enter your friend's valid ID (e.g. NY27-AB3CD).");
+    }
+
+    // In Firebase mode, confirm friend ID exists before delivering private mail
+    if (visibility === 'private' && !this.isDemo()) {
+      const { fsMod } = this.fb;
+      const dirSnap = await fsMod.getDoc(fsMod.doc(this.db, 'userDirectory', recipientPublicId));
+      if (!dirSnap.exists()) {
+        throw new Error(`No user found with ID ${recipientPublicId}. Double-check with your friend!`);
+      }
     }
 
     const sanitizedPayload = {
       authorId: this.currentUser.uid,
+      authorPublicId: this.currentUser.publicId || 'NY27-GUEST',
       authorName: cleanPlainText(draft.authorName, APP_CONFIG.maxNameLength),
+      visibility,
+      recipientPublicId,
+      recipientLabel,
+      likeCount: 0,
       note: cleanPlainText(draft.note, APP_CONFIG.maxNoteLength),
       shape: 'rectangle',
       design: {
@@ -383,6 +701,7 @@ class DataService {
     if (!userSnap.exists()) {
       batch.set(userRef, {
         cardCount: 1,
+        publicId: this.currentUser.publicId,
         updatedAt: fsMod.serverTimestamp(),
       });
     } else {
@@ -401,7 +720,7 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     REPORT CARD (atomic batch matching firestore.rules!)
+     REPORT CARD
      -------------------------------------------------------------------------- */
   async reportCard(cardId, reason = 'Inappropriate language') {
     if (!this.currentUser) {
@@ -476,7 +795,7 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     DELETE OWN CARD (atomic decrement matching firestore.rules!)
+     DELETE OWN CARD
      -------------------------------------------------------------------------- */
   async deleteCard(card) {
     if (!this.currentUser) throw new Error('Sign in required.');

@@ -22,9 +22,10 @@ export function isFirebaseConfigured() {
 export const APP_CONFIG = {
   appName: 'Hello 2027',
   year: 2027,
-  maxCardsPerEmail: 3,
+  maxCardsPerEmail: 20,
   maxNoteLength: 250,
   maxNameLength: 30,
+  maxRecipientLabelLength: 50,
   maxStickers: 20,
   wallPageSize: 6,
   celebrationNote:
@@ -32,17 +33,23 @@ export const APP_CONFIG = {
   signature: 'by Rupam Sadhukhan',
 };
 
-// Default Simple White cover + modern editorial palette
+// Default Simple White cover + curated soft & vibrant poster palette
 export const COVER_COLORS = [
-  { id: 'white', label: 'White', color: '#FFFFFF', textColor: '#111118', subColor: '#9F6D24' },
-  { id: 'ivory', label: 'Ivory', color: '#FAF6EE', textColor: '#1C1917', subColor: '#B45309' },
-  { id: 'obsidian', label: 'Obsidian', color: '#14141F', textColor: '#F8FAFC', subColor: '#F6D28B' },
-  { id: 'champagne', label: 'Champagne', color: '#F6E3BC', textColor: '#1C1917', subColor: '#92400E' },
+  { id: 'white', label: 'White', color: '#FFFFFF', textColor: '#1B1B24', subColor: '#9F6D24' },
+  { id: 'cream', label: 'Cream', color: '#FDF0D2', textColor: '#1B1B24', subColor: '#1F1FC4' },
+  { id: 'cobalt', label: 'Cobalt', color: '#1F1FC4', textColor: '#FDF0D2', subColor: '#FFD23F' },
+  { id: 'orange', label: 'Orange', color: '#FF5A2C', textColor: '#1B1B24', subColor: '#FDF0D2' },
+  { id: 'hotpink', label: 'Hot Pink', color: '#FF3D9A', textColor: '#1B1B24', subColor: '#FDF0D2' },
+  { id: 'yellow', label: 'Sunburst', color: '#FFD23F', textColor: '#1B1B24', subColor: '#1F1FC4' },
+  { id: 'violet', label: 'Violet', color: '#8F2BF5', textColor: '#FDF0D2', subColor: '#FFD23F' },
+  { id: 'teal', label: 'Teal', color: '#2FD0B5', textColor: '#1B1B24', subColor: '#1F1FC4' },
+  { id: 'coral', label: 'Coral', color: '#FF758F', textColor: '#1B1B24', subColor: '#590D22' },
+  { id: 'lime', label: 'Lime Pop', color: '#A3E635', textColor: '#1B1B24', subColor: '#365314' },
+  { id: 'electric', label: 'Sky Blue', color: '#38BDF8', textColor: '#1B1B24', subColor: '#0C4A6E' },
+  { id: 'obsidian', label: 'Obsidian', color: '#14141F', textColor: '#FDF0D2', subColor: '#FFD23F' },
   { id: 'lavender', label: 'Lavender', color: '#EDE9FE', textColor: '#2E1065', subColor: '#7C3AED' },
-  { id: 'sky', label: 'Sky Mist', color: '#E0F2FE', textColor: '#0C4A6E', subColor: '#0284C7' },
   { id: 'blush', label: 'Blush', color: '#FCE7F3', textColor: '#500724', subColor: '#BE185D' },
   { id: 'sage', label: 'Sage', color: '#DCFCE7', textColor: '#14532D', subColor: '#15803D' },
-  { id: 'cobalt', label: 'Midnight', color: '#1E293B', textColor: '#F8FAFC', subColor: '#7DD3FC' },
 ];
 
 export function getCoverColorMeta(hex) {

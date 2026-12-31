@@ -1,8 +1,8 @@
 /**
  * Hello 2027 — Main Application Controller (Redesigned Cover + Stickers Only Edition)
  */
-import { APP_CONFIG, COVER_COLORS, FONT_STYLES } from './config.js';
-import { dataService } from './data-service.js';
+import { APP_CONFIG, COVER_COLORS, FONT_STYLES, getCoverColorMeta } from './config.js';
+import { dataService, isValidPublicIdFormat, normalizePublicId } from './data-service.js';
 import { renderGreetingCard } from './card-renderer.js';
 import { FxEngine } from './fx.js';
 import { cleanPlainText, containsBadWord, isValidEmail, relativeTime } from './safety.js';
@@ -46,6 +46,9 @@ const state = {
   selectedReportReason: 'Inappropriate language',
   isPosting: false,
   userCardCount: 0,
+  likedCardIds: new Set(),
+  inboxTab: 'received', // 'received' | 'sent'
+  inboxData: { received: [], sent: [] },
   selectedStickerId: null,
   draft: defaultDraft(),
 };
@@ -54,6 +57,9 @@ function defaultDraft() {
   return {
     note: '',
     authorName: '',
+    visibility: 'public', // 'public' | 'private'
+    recipientPublicId: '',
+    recipientLabel: '',
     shape: 'rectangle',
     design: {
       headerStyle: 'cover',
@@ -144,18 +150,31 @@ function updateDemoAdminLabel() {
 async function refreshUserQuota() {
   if (!dataService.currentUser) {
     state.userCardCount = 0;
+    state.likedCardIds = new Set();
     $('user-quota-pill').classList.add('hidden');
     $('logout-btn').classList.add('hidden');
     return;
   }
   try {
-    state.userCardCount = await dataService.getUserCardCount();
+    const [cnt, liked] = await Promise.all([
+      dataService.getUserCardCount(),
+      dataService.getLikedCardIds(),
+    ]);
+    state.userCardCount = cnt;
+    state.likedCardIds = liked;
   } catch {
     state.userCardCount = 0;
+    state.likedCardIds = new Set();
   }
   $('user-quota-pill').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} yours`;
   $('user-quota-pill').classList.remove('hidden');
   $('wizard-quota-badge').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} used`;
+  if ($('inbox-quota-pill')) {
+    $('inbox-quota-pill').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} sent`;
+  }
+  if ($('inbox-my-id')) {
+    $('inbox-my-id').textContent = dataService.currentUser.publicId || 'NY27-----';
+  }
   $('logout-btn').classList.remove('hidden');
 }
 
@@ -236,13 +255,14 @@ function updateLockUI() {
 }
 
 async function goToScreen(target) {
-  if ((target === 'postbox' || target === 'create' || target === 'mycards') && !isWallUnlocked()) {
+  if (target === 'mycards') target = 'inbox';
+  if ((target === 'postbox' || target === 'create' || target === 'inbox') && !isWallUnlocked()) {
     sfx.error();
     showToast(LOCK_MESSAGE);
     return;
   }
 
-  if ((target === 'create' || target === 'mycards') && !dataService.currentUser) {
+  if ((target === 'create' || target === 'inbox') && !dataService.currentUser) {
     state.pendingRouteAfterLogin = target;
     openLoginModal();
     return;
@@ -250,7 +270,8 @@ async function goToScreen(target) {
 
   state.screen = target;
   $('screen-home').classList.toggle('active', target === 'home');
-  $('screen-postbox').classList.toggle('active', target === 'postbox' || target === 'mycards');
+  $('screen-postbox').classList.toggle('active', target === 'postbox');
+  $('screen-inbox').classList.toggle('active', target === 'inbox');
   $('screen-create').classList.toggle('active', target === 'create');
   $('bottom-nav').classList.toggle('hidden', target === 'home');
 
@@ -260,20 +281,23 @@ async function goToScreen(target) {
 
   window.scrollTo({ top: 0, behavior: 'instant' });
 
-  if (target === 'postbox' || target === 'mycards') {
-    const isMine = target === 'mycards';
-    $('wall-heading').textContent = isMine ? 'MY CARDS' : 'POST BOX';
-    $('wall-sub').textContent = isMine
-      ? 'Your posted card covers (max 3)'
-      : 'Tap any cover to flip it open!';
+  if (target === 'postbox') {
+    $('wall-heading').textContent = 'Post Box';
+    $('wall-sub').textContent = 'Ranked by likes · tap any cover to open';
     await refreshUserQuota();
-    await loadWall({ reset: true, onlyMine: isMine });
+    await loadWall({ reset: true });
+  }
+
+  if (target === 'inbox') {
+    await refreshUserQuota();
+    await loadInbox();
   }
 
   if (target === 'create') {
     await refreshUserQuota();
+    syncDestinationUI();
     if (state.userCardCount >= APP_CONFIG.maxCardsPerEmail) {
-      showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per email.`);
+      showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per account.`);
     }
     setWizardStep(state.wizardStep);
   }
@@ -422,14 +446,14 @@ async function handleLoginSubmit(e) {
 }
 
 /* ============================================================================
-   POST BOX WALL & 3D COVER ↔ INSIDE FLIP MODAL
+   POST BOX WALL (RANKED BY LIKES) & INBOX (BIG RED POST BOX)
    ============================================================================ */
-async function loadWall({ reset = false, onlyMine = false } = {}) {
+async function loadWall({ reset = false } = {}) {
   if (state.loadingMore) return;
   state.loadingMore = true;
 
   try {
-    const res = await dataService.fetchWallPage({ reset, onlyMine });
+    const res = await dataService.fetchWallPage({ reset });
     state.wallHasMore = res.hasMore;
 
     const wall = $('card-wall');
@@ -443,9 +467,7 @@ async function loadWall({ reset = false, onlyMine = false } = {}) {
     const count = state.wallCards.length;
     $('wall-count-pill').textContent = `${count}${state.wallHasMore ? '+' : ''} ${count === 1 ? 'card' : 'cards'}`;
     $('wall-empty').classList.toggle('hidden', count > 0);
-    $('wall-empty-text').textContent = onlyMine
-      ? "You haven't posted a card yet. Create your first 2027 cover!"
-      : 'No cards yet. Be the first to post!';
+    $('wall-empty-text').textContent = 'No public cards yet. Be the first to post!';
 
     res.cards.forEach((card) => wall.appendChild(createWallCardSlot(card)));
     $('load-more-btn').classList.toggle('hidden', !state.wallHasMore);
@@ -456,10 +478,54 @@ async function loadWall({ reset = false, onlyMine = false } = {}) {
   }
 }
 
+async function handleToggleLike(card, btnEl) {
+  if (!dataService.currentUser) {
+    showToast('Sign in with your email to like a note.');
+    return;
+  }
+  if ((card.visibility || 'public') !== 'public') return;
+
+  try {
+    const res = await dataService.toggleLike(card);
+    card.likeCount = res.likeCount;
+    if (res.liked) state.likedCardIds.add(card.id);
+    else state.likedCardIds.delete(card.id);
+    sfx.tap(res.liked ? 1.3 : 0.9);
+
+    if (btnEl) {
+      btnEl.classList.toggle('liked', res.liked);
+      const heart = btnEl.querySelector('.like-heart');
+      const count = btnEl.querySelector('.like-count');
+      if (heart) heart.textContent = res.liked ? '♥' : '♡';
+      if (count) count.textContent = String(res.likeCount);
+    }
+
+    if (state.openedCard && state.openedCard.id === card.id) {
+      syncModalLikeUI(card);
+    }
+
+    // Re-rank wall immediately by likes descending
+    if (state.screen === 'postbox') {
+      state.wallCards.sort((a, b) => {
+        const diff = Number(b.likeCount || 0) - Number(a.likeCount || 0);
+        if (diff !== 0) return diff;
+        return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+      });
+      const wall = $('card-wall');
+      wall.textContent = '';
+      state.wallCards.forEach((c) => wall.appendChild(createWallCardSlot(c)));
+    }
+  } catch (err) {
+    sfx.error();
+    showToast(err.message || 'Could not update like.');
+  }
+}
+
 function createWallCardSlot(card) {
-  const slot = document.createElement('button');
-  slot.type = 'button';
+  const slot = document.createElement('div');
   slot.className = 'wall-card-slot';
+  slot.setAttribute('role', 'button');
+  slot.setAttribute('tabindex', '0');
 
   if (card.id === state.highlightCardId) {
     slot.classList.add('pop-new');
@@ -475,22 +541,160 @@ function createWallCardSlot(card) {
     slot.appendChild(hb);
   }
 
-  // Show the user's designed COVER (white or colour + stickers) on the wall!
   slot.appendChild(renderGreetingCard(card, { mode: 'cover', compact: true }));
 
   const footer = document.createElement('div');
   footer.className = 'wall-card-footer';
+
+  const topRow = document.createElement('div');
+  topRow.className = 'wall-footer-top';
   const author = document.createElement('span');
   author.className = 'wall-author-tag';
   author.textContent = card.authorName || 'Friend';
   const time = document.createElement('span');
   time.className = 'wall-time-tag';
   time.textContent = relativeTime(card.createdAt);
-  footer.append(author, time);
+  topRow.append(author, time);
+
+  const bottomRow = document.createElement('div');
+  bottomRow.className = 'wall-footer-bottom';
+  const idChip = document.createElement('span');
+  idChip.className = 'wall-id-chip';
+  idChip.textContent = card.authorPublicId || 'NY27-GUEST';
+
+  const isLiked = state.likedCardIds.has(card.id);
+  const likeBtn = document.createElement('button');
+  likeBtn.type = 'button';
+  likeBtn.className = `wall-like-btn${isLiked ? ' liked' : ''}`;
+  likeBtn.setAttribute('aria-label', isLiked ? 'Unlike note' : 'Like note');
+  const heart = document.createElement('span');
+  heart.className = 'like-heart';
+  heart.textContent = isLiked ? '♥' : '♡';
+  const count = document.createElement('span');
+  count.className = 'like-count';
+  count.textContent = String(Number(card.likeCount || 0));
+  likeBtn.append(heart, count);
+  likeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleToggleLike(card, likeBtn);
+  });
+
+  bottomRow.append(idChip, likeBtn);
+  footer.append(topRow, bottomRow);
   slot.appendChild(footer);
 
   slot.addEventListener('click', () => openCardModal(card));
+  slot.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openCardModal(card);
+    }
+  });
   return slot;
+}
+
+async function loadInbox() {
+  try {
+    state.inboxData = await dataService.fetchInbox();
+    $('inbox-received-count').textContent = String(state.inboxData.received.length);
+    $('inbox-sent-count').textContent = String(state.inboxData.sent.length);
+    renderInboxList();
+  } catch (err) {
+    showToast(err.message || 'Could not load Inbox.');
+  }
+}
+
+function renderInboxList() {
+  const isReceived = state.inboxTab === 'received';
+  $('inbox-tab-received').classList.toggle('active', isReceived);
+  $('inbox-tab-received').setAttribute('aria-selected', String(isReceived));
+  $('inbox-tab-sent').classList.toggle('active', !isReceived);
+  $('inbox-tab-sent').setAttribute('aria-selected', String(!isReceived));
+
+  const items = isReceived ? state.inboxData.received : state.inboxData.sent;
+  const list = $('inbox-list');
+  list.textContent = '';
+
+  $('inbox-empty').classList.toggle('hidden', items.length > 0);
+  $('inbox-empty-text').textContent = isReceived
+    ? 'No friend mail yet. Copy & share your unique ID above!'
+    : 'You have not sent any cards yet. Send one to a friend or the public wall!';
+
+  items.forEach((card) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'inbox-mail-row';
+
+    const meta = getCoverColorMeta(card.design?.bgColor || '#FFFFFF');
+    const swatch = document.createElement('div');
+    swatch.className = 'mail-swatch';
+    swatch.style.backgroundColor = meta.color;
+    swatch.style.color = meta.textColor;
+    swatch.textContent = '2027';
+
+    const body = document.createElement('div');
+    body.className = 'mail-meta';
+
+    const head = document.createElement('div');
+    head.className = 'mail-head';
+    const party = document.createElement('span');
+    party.className = 'mail-party';
+    if (isReceived) {
+      party.textContent = `From ${card.authorName || 'Friend'}`;
+    } else if (card.visibility === 'private') {
+      party.textContent = `To ${card.recipientPublicId || 'Friend'}`;
+    } else {
+      party.textContent = 'Public Wall';
+    }
+    const time = document.createElement('span');
+    time.className = 'mail-time';
+    time.textContent = relativeTime(card.createdAt);
+    head.append(party, time);
+    body.appendChild(head);
+
+    if (card.recipientLabel) {
+      const ded = document.createElement('div');
+      ded.className = 'mail-dedication';
+      ded.textContent = card.recipientLabel;
+      body.appendChild(ded);
+    }
+
+    const preview = document.createElement('div');
+    preview.className = 'mail-preview';
+    preview.textContent = card.note || '';
+    body.appendChild(preview);
+
+    const badges = document.createElement('div');
+    badges.className = 'mail-badges';
+
+    if (isReceived) {
+      const b1 = document.createElement('span');
+      b1.className = 'mail-kind-badge received';
+      b1.textContent = 'Mail Received';
+      const b2 = document.createElement('span');
+      b2.className = 'wall-id-chip';
+      b2.textContent = card.authorPublicId || 'NY27-GUEST';
+      badges.append(b1, b2);
+    } else if (card.visibility === 'private') {
+      const b1 = document.createElement('span');
+      b1.className = 'mail-kind-badge private';
+      b1.textContent = 'Sent to Friend';
+      badges.appendChild(b1);
+    } else {
+      const b1 = document.createElement('span');
+      b1.className = 'mail-kind-badge';
+      b1.textContent = 'Public Post';
+      const b2 = document.createElement('span');
+      b2.className = 'mail-kind-badge likes';
+      b2.textContent = `♥ ${Number(card.likeCount || 0)} likes`;
+      badges.append(b1, b2);
+    }
+
+    body.appendChild(badges);
+    row.append(swatch, body);
+    row.addEventListener('click', () => openCardModal(card));
+    list.appendChild(row);
+  });
 }
 
 function setupScrollObserver() {
@@ -501,9 +705,9 @@ function setupScrollObserver() {
         entries[0].isIntersecting &&
         state.wallHasMore &&
         !state.loadingMore &&
-        (state.screen === 'postbox' || state.screen === 'mycards')
+        state.screen === 'postbox'
       ) {
-        loadWall({ reset: false, onlyMine: state.screen === 'mycards' });
+        loadWall({ reset: false });
       }
     },
     { rootMargin: '140px' }
@@ -511,12 +715,22 @@ function setupScrollObserver() {
   obs.observe($('wall-sentinel'));
 }
 
+function syncModalLikeUI(card) {
+  const btn = $('card-like-btn');
+  const isPublic = (card.visibility || 'public') === 'public';
+  btn.classList.toggle('hidden', !isPublic);
+  if (!isPublic) return;
+  const liked = state.likedCardIds.has(card.id);
+  btn.classList.toggle('liked', liked);
+  $('card-like-heart').textContent = liked ? '♥' : '♡';
+  $('card-like-count').textContent = String(Number(card.likeCount || 0));
+}
+
 function openCardModal(card) {
   state.openedCard = card;
   state.cardModalOpenSide = true;
   sfx.cardOpen();
 
-  // Render exact COVER on front face & yellowish paper NOTE on inside face!
   const coverHost = $('card-open-cover');
   const insideHost = $('card-open-inside');
   coverHost.textContent = '';
@@ -525,13 +739,18 @@ function openCardModal(card) {
   insideHost.appendChild(renderGreetingCard(card, { mode: 'inside', compact: false }));
 
   $('card-open-author').textContent = `by ${card.authorName || 'Friend'}`;
-  $('card-open-shape').textContent = `${relativeTime(card.createdAt)} ago`;
+  $('card-open-id').textContent = card.authorPublicId || 'NY27-GUEST';
+  $('card-open-shape').textContent =
+    card.visibility === 'private'
+      ? `To ${card.recipientPublicId || 'Friend'}`
+      : `${relativeTime(card.createdAt)} ago`;
+  syncModalLikeUI(card);
 
   const isOwner = dataService.currentUser && card.authorId === dataService.currentUser.uid;
   const isAdmin = dataService.isAdmin;
-  $('card-report-btn').classList.toggle('hidden', Boolean(isOwner));
+  $('card-report-btn').classList.toggle('hidden', Boolean(isOwner) || card.visibility === 'private');
   $('card-delete-btn').classList.toggle('hidden', !isOwner && !isAdmin);
-  $('card-admin-hide-btn').classList.toggle('hidden', !isAdmin);
+  $('card-admin-hide-btn').classList.toggle('hidden', !isAdmin || card.visibility === 'private');
   $('card-admin-hide-btn').textContent = card.hidden ? 'Unhide card' : 'Hide card';
 
   const inner = $('card-flip-inner');
@@ -803,6 +1022,16 @@ function setWizardStep(step) {
 
   if (state.wizardStep > 1) renderCreatorPreview();
   syncSelectedStickerControls();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function syncDestinationUI() {
+  const isFriend = state.draft.visibility === 'private';
+  $('dest-public-btn').classList.toggle('active', !isFriend);
+  $('dest-public-btn').setAttribute('aria-pressed', String(!isFriend));
+  $('dest-friend-btn').classList.toggle('active', isFriend);
+  $('dest-friend-btn').setAttribute('aria-pressed', String(isFriend));
+  $('friend-fields').classList.toggle('hidden', !isFriend);
 }
 
 function validateStep1() {
@@ -811,6 +1040,26 @@ function validateStep1() {
   let ok = true;
   $('note-error').textContent = '';
   $('author-error').textContent = '';
+  $('recipient-error').textContent = '';
+
+  if (state.draft.visibility === 'private') {
+    const rawId = $('recipient-id-input').value.trim();
+    const normId = normalizePublicId(rawId);
+    const label = cleanPlainText($('recipient-label-input').value, APP_CONFIG.maxRecipientLabelLength);
+    if (!normId || !isValidPublicIdFormat(rawId)) {
+      $('recipient-error').textContent = "Enter your friend's valid ID (e.g. NY27-AB3CD).";
+      ok = false;
+    } else if (label && containsBadWord(label)) {
+      $('recipient-error').textContent = 'Please keep the greeting line friendly.';
+      ok = false;
+    } else {
+      state.draft.recipientPublicId = normId;
+      state.draft.recipientLabel = label;
+    }
+  } else {
+    state.draft.recipientPublicId = '';
+    state.draft.recipientLabel = '';
+  }
 
   if (!note) {
     $('note-error').textContent = 'Please write your inside note.';
@@ -905,7 +1154,8 @@ async function handleConfirmPost() {
       postedBanner.classList.remove('hidden');
     }, 1520);
 
-    // Stage 5: Reveal newly posted card on the Post Box wall
+    // Stage 5: Reveal newly posted card (Inbox Sent for friend mail, Post Box for public!)
+    const wasPrivate = saved.visibility === 'private';
     setTimeout(async () => {
       overlay.classList.add('hidden');
       state.draft = defaultDraft();
@@ -913,16 +1163,26 @@ async function handleConfirmPost() {
       state.previewSide = 'cover';
       $('note-input').value = '';
       $('author-input').value = '';
+      $('recipient-id-input').value = '';
+      $('recipient-label-input').value = '';
+      $('recipient-error').textContent = '';
       $('note-counter').textContent = `0 / ${APP_CONFIG.maxNoteLength}`;
       $('author-counter').textContent = `0 / ${APP_CONFIG.maxNameLength}`;
       state.wizardStep = 1;
+      syncDestinationUI();
       syncPickerActive();
 
-      await goToScreen('postbox');
-      const heroBox = $('hero-postbox-svg');
-      heroBox.classList.remove('shake');
-      void heroBox.offsetWidth;
-      heroBox.classList.add('shake');
+      if (wasPrivate) {
+        state.inboxTab = 'sent';
+        await goToScreen('inbox');
+        showToast(`Delivered to ${saved.recipientPublicId}!`);
+      } else {
+        await goToScreen('postbox');
+        const heroBox = $('hero-postbox-svg');
+        heroBox.classList.remove('shake');
+        void heroBox.offsetWidth;
+        heroBox.classList.add('shake');
+      }
     }, 2750);
   } catch (err) {
     sfx.error();
@@ -1093,12 +1353,69 @@ function bindEvents() {
     goToScreen('home');
     showToast('Signed out.');
   });
+  $('inbox-logout-btn').addEventListener('click', async () => {
+    sfx.tap(0.95);
+    await dataService.signOut();
+    await refreshUserQuota();
+    goToScreen('home');
+    showToast('Signed out.');
+  });
+  $('copy-my-id-btn').addEventListener('click', async () => {
+    const id = dataService.currentUser?.publicId || '';
+    if (!id) return;
+    sfx.tap(1.2);
+    try {
+      await navigator.clipboard.writeText(id);
+      showToast(`Copied ID: ${id}`);
+    } catch {
+      showToast(`Your ID is ${id}`);
+    }
+  });
+  $('inbox-tab-received').addEventListener('click', () => {
+    sfx.tap(1.05);
+    state.inboxTab = 'received';
+    renderInboxList();
+  });
+  $('inbox-tab-sent').addEventListener('click', () => {
+    sfx.tap(1.05);
+    state.inboxTab = 'sent';
+    renderInboxList();
+  });
+  $('inbox-send-friend-btn').addEventListener('click', () => {
+    sfx.tap(1.2);
+    state.draft.visibility = 'private';
+    state.wizardStep = 1;
+    goToScreen('create');
+  });
   $('wall-empty-cta').addEventListener('click', () => goToScreen('create'));
-  $('load-more-btn').addEventListener('click', () =>
-    loadWall({ reset: false, onlyMine: state.screen === 'mycards' })
-  );
+  $('load-more-btn').addEventListener('click', () => loadWall({ reset: false }));
 
-  // Opened Card Modal Cover ↔ Inside toggle
+  // Card Maker destination toggle (Public Wall vs Send to Friend)
+  $('dest-public-btn').addEventListener('click', () => {
+    sfx.tap(1.05);
+    state.draft.visibility = 'public';
+    $('recipient-error').textContent = '';
+    syncDestinationUI();
+  });
+  $('dest-friend-btn').addEventListener('click', () => {
+    sfx.tap(1.1);
+    state.draft.visibility = 'private';
+    syncDestinationUI();
+    setTimeout(() => $('recipient-id-input').focus(), 80);
+  });
+  $('recipient-id-input').addEventListener('input', (e) => {
+    state.draft.recipientPublicId = e.target.value;
+    $('recipient-error').textContent = '';
+  });
+  $('recipient-label-input').addEventListener('input', (e) => {
+    state.draft.recipientLabel = e.target.value;
+    $('recipient-error').textContent = '';
+  });
+
+  // Opened Card Modal Like + Cover ↔ Inside toggle
+  $('card-like-btn').addEventListener('click', () => {
+    if (state.openedCard) handleToggleLike(state.openedCard, null);
+  });
   $('card-flip-toggle-btn').addEventListener('click', () => {
     sfx.cardOpen();
     state.cardModalOpenSide = !state.cardModalOpenSide;
@@ -1147,7 +1464,8 @@ function bindEvents() {
       const nextHidden = !state.openedCard.hidden;
       await dataService.setCardHidden(state.openedCard.id, nextHidden);
       closeCardModal();
-      await loadWall({ reset: true, onlyMine: state.screen === 'mycards' });
+      if (state.screen === 'inbox') await loadInbox();
+      else await loadWall({ reset: true });
       showToast(nextHidden ? 'Card hidden by admin.' : 'Card restored.');
     } catch (err) {
       showToast(err.message || 'Admin action failed.');
@@ -1159,7 +1477,8 @@ function bindEvents() {
       await dataService.deleteCard(state.openedCard);
       closeCardModal();
       await refreshUserQuota();
-      await loadWall({ reset: true, onlyMine: state.screen === 'mycards' });
+      if (state.screen === 'inbox') await loadInbox();
+      else await loadWall({ reset: true });
       showToast('Card deleted.');
     } catch (err) {
       showToast(err.message || 'Could not delete card.');

@@ -1,9 +1,6 @@
 /**
  * Hello 2027 — Rectangle Folded Greeting Card Renderer (Cover + Crisp Inside)
- * Always renders a clean folded Rectangle greeting card:
- * - COVER: Simple White default or chosen colour, pre-written "HAPPY NEW YEAR" + "2027" + "by Name",
- *          chosen font (1 of 4), and minimal vector stickers ONLY.
- * - INSIDE: High-contrast warm cream-yellow ruled paper note with zero cutout/clipping.
+ * Supports optional recipient dedication ("to my lovely friend Rupam") on both faces.
  */
 import { getCoverColorMeta } from './config.js';
 import { getStickerSvg } from './stickers.js';
@@ -60,10 +57,11 @@ export function renderGreetingCard(card, options = {}) {
   const design = card.design || {};
   const colorMeta = getCoverColorMeta(design.bgColor || '#FFFFFF');
   const fontClass = FONT_CLASS_MAP[design.fontFamily] || 'gc-font-editorial';
+  const toLabel = String(card.recipientLabel || '').trim();
 
   const root = document.createElement('div');
   root.className = `gc-root gc-rect ${fontClass} gc-mode-${mode}${compact ? ' compact' : ''}`;
-  root.style.backgroundColor = mode === 'cover' ? colorMeta.color : '#FDF6D8';
+  root.style.backgroundColor = mode === 'cover' ? colorMeta.color : '#FFF3B0';
 
   const inner = document.createElement('div');
   inner.className = mode === 'cover' ? 'gc-inner gc-cover-surface' : 'gc-inner gc-inside-paper';
@@ -71,6 +69,13 @@ export function renderGreetingCard(card, options = {}) {
   if (mode === 'cover') {
     inner.style.backgroundColor = colorMeta.color;
     inner.style.color = colorMeta.textColor;
+
+    if (toLabel) {
+      const toEl = document.createElement('div');
+      toEl.className = 'gc-cover-to';
+      toEl.textContent = toLabel;
+      inner.appendChild(toEl);
+    }
 
     const title = document.createElement('div');
     title.className = 'gc-cover-title';
@@ -103,6 +108,13 @@ export function renderGreetingCard(card, options = {}) {
     kicker.textContent = 'Happy New Year 2027';
     inner.appendChild(kicker);
 
+    if (toLabel) {
+      const toEl = document.createElement('div');
+      toEl.className = 'gc-inside-to';
+      toEl.textContent = toLabel;
+      inner.appendChild(toEl);
+    }
+
     const noteText = card.note || 'Write your Happy New Year 2027 note...';
     const noteEl = document.createElement('p');
     noteEl.className = 'gc-note';
@@ -110,10 +122,18 @@ export function renderGreetingCard(card, options = {}) {
     noteEl.textContent = noteText;
     inner.appendChild(noteEl);
 
-    const authorEl = document.createElement('div');
-    authorEl.className = 'gc-author';
-    authorEl.textContent = `by ${card.authorName || 'Your Name'}`;
-    inner.appendChild(authorEl);
+    const authorRow = document.createElement('div');
+    authorRow.className = 'gc-author';
+    const authorName = document.createElement('span');
+    authorName.textContent = `by ${card.authorName || 'Your Name'}`;
+    authorRow.appendChild(authorName);
+    if (card.authorPublicId) {
+      const idTag = document.createElement('span');
+      idTag.className = 'gc-author-id';
+      idTag.textContent = card.authorPublicId;
+      authorRow.appendChild(idTag);
+    }
+    inner.appendChild(authorRow);
   }
 
   root.appendChild(inner);
