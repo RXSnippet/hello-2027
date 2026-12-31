@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Instrument+Serif:ital@0;1&family=Kalam:wght@400;700&family=Lilita+One&family=Plus+Jakarta+Sans:wght@600;700&family=Rubik:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./css/styles.css?v=20270105" />
+    <link rel="stylesheet" href="./css/styles.css?v=20270106" />
   </head>
   <body>
     <!-- DESKTOP GATE (> 480px): strictly "Please open on your phone." -->
@@ -124,8 +124,9 @@
             <p class="hero-subtitle">A shared wall of wishes for the year ahead.</p>
           </div>
 
-          <!-- Flat Poster Countdown Numerals -->
-          <div id="flip-clock" class="flip-clock" aria-label="Countdown to January 1, 2027">
+          <!-- Flat Poster Countdown Numerals (counts down to 2028 after midnight 2027) -->
+          <p id="clock-kicker" class="clock-kicker">Countdown to 2028</p>
+          <div id="flip-clock" class="flip-clock is-2028" aria-label="Countdown to January 1, 2028">
             <div class="flip-unit">
               <div class="flip-card" data-unit="days">
                 <div class="flip-half flip-top"><span>00</span></div>
@@ -909,6 +910,6 @@
     </div>
 
     <audio id="bg-music-audio" preload="none" playsinline></audio>
-    <script type="module" src="./js/app.js?v=20270105"></script>
+    <script type="module" src="./js/app.js?v=20270106"></script>
   </body>
 </html>

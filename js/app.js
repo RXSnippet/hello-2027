@@ -19,6 +19,7 @@ const STEP_LABELS = [
 ];
 
 const NEW_YEAR_TARGET_MS = Date.UTC(2026, 11, 31, 18, 30, 0, 0); // 2027-01-01 00:00:00 IST (+05:30)
+const NEXT_YEAR_TARGET_MS = Date.UTC(2027, 11, 31, 18, 30, 0, 0); // 2028-01-01 00:00:00 IST (+05:30)
 const LOCK_MESSAGE = 'Locked until 12:00 AM IST, 1st January 2027.';
 const INTRO_SEEN_KEY = 'hello2027_intro_seen_v1';
 
@@ -684,21 +685,50 @@ function startFirstVisitIntro() {
 function tickClock() {
   if (state.introActive) return;
   const nowMs = getSyncedNow();
-  const diff = NEW_YEAR_TARGET_MS - nowMs;
+  const isPost2027 = nowMs >= NEW_YEAR_TARGET_MS || state.hasCelebrated;
+  const kicker = $('clock-kicker');
+  const flipClock = $('flip-clock');
 
-  if ((diff <= 0 || state.hasCelebrated) && !state.clockSyncPending) {
-    $('flip-clock').classList.add('hidden');
-    $('final-ten-overlay').classList.add('hidden');
+  // After midnight 2027, switch the clock to count down live to 2028!
+  if (isPost2027 && !state.clockSyncPending) {
     if (!state.hasCelebrated) {
       state.hasCelebrated = true;
-      $('midnight-banner').classList.remove('hidden');
+      $('midnight-banner')?.classList.remove('hidden');
       updateLockUI();
       showCelebrationPopup(true);
     }
+    const diff2028 = Math.max(0, NEXT_YEAR_TARGET_MS - nowMs);
+    const totalSec28 = Math.ceil(diff2028 / 1000);
+    const d28 = Math.floor(totalSec28 / 86400);
+    const h28 = Math.floor((totalSec28 % 86400) / 3600);
+    const m28 = Math.floor((totalSec28 % 3600) / 60);
+    const s28 = totalSec28 % 60;
+
+    if (kicker) {
+      kicker.textContent = 'Countdown to 2028';
+      kicker.classList.remove('hidden');
+    }
+    if (flipClock) {
+      flipClock.classList.remove('hidden');
+      flipClock.classList.add('is-2028');
+      flipClock.setAttribute('aria-label', 'Countdown to January 1, 2028');
+    }
+    $('final-ten-overlay')?.classList.add('hidden');
+    updateFlipUnit('days', pad2(d28));
+    updateFlipUnit('hours', pad2(h28));
+    updateFlipUnit('minutes', pad2(m28));
+    updateFlipUnit('seconds', pad2(s28));
     return;
   }
 
+  const diff = NEW_YEAR_TARGET_MS - nowMs;
   if (diff <= 0) return;
+
+  if (kicker) kicker.textContent = 'Countdown to 2027';
+  if (flipClock) {
+    flipClock.classList.remove('is-2028');
+    flipClock.setAttribute('aria-label', 'Countdown to January 1, 2027');
+  }
 
   const totalSec = Math.ceil(diff / 1000);
   const days = Math.floor(totalSec / 86400);
@@ -730,7 +760,6 @@ function tickClock() {
 
 function showCelebrationPopup(playAudio = true) {
   $('final-ten-overlay').classList.add('hidden');
-  $('flip-clock').classList.add('hidden');
   updateLockUI();
   $('celebration-modal').classList.remove('hidden');
   fx.fireworksShow();

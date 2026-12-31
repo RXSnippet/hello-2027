@@ -840,13 +840,37 @@ button {
 }
 
 /* Flat Poster Countdown Numerals (no dark flip-boxes) */
+.clock-kicker {
+  margin: 10px 0 0;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow-xs);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .flip-clock {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
   max-width: 344px;
-  margin: 12px 0 4px;
+  margin: 10px 0 4px;
+}
+
+.flip-clock.is-2028 {
+  grid-template-columns: minmax(0, 1.38fr) repeat(3, minmax(0, 1fr));
+  max-width: 360px;
+}
+
+.flip-clock.is-2028 .flip-half {
+  font-size: clamp(36px, 10.6vw, 48px);
 }
 
 .flip-unit {
