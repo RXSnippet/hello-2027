@@ -20,6 +20,7 @@ const STEP_LABELS = [
 
 const NEW_YEAR_TARGET_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
 const DEMO_PORTAL_END_MS = new Date(2026, 11, 31, 21, 0, 0, 0).getTime(); // 9:00 PM Dec 31, 2026
+const FORCE_UNLOCK = true; // Temporarily unlocked for live login & UID testing
 const LOCK_MESSAGE = 'It is locked. It will unlock on 1st January 2027.';
 
 const LOCK_ICON_SVG =
@@ -217,6 +218,7 @@ async function syncServerClock() {
 
 function isWallUnlocked() {
   return (
+    FORCE_UNLOCK ||
     state.hasCelebrated ||
     state.demoActive ||
     Boolean(state.demoTargetMs) ||
