@@ -418,8 +418,20 @@ button {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 12px;
+}
+
+.demo-head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.demo-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .demo-panel-head strong {
@@ -1094,19 +1106,24 @@ button {
 .demo-cutoff-timer {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  background: var(--paper-yellow);
+  gap: 4px;
+  background: var(--cream);
   color: var(--ink);
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--ink);
   border-radius: 9999px;
-  padding: 5px 14px;
+  padding: 2px 9px;
   font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 1.5px 1.5px 0px var(--ink);
 }
 
 .demo-cutoff-timer strong {
+  display: inline;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   color: var(--cobalt);
   font-weight: 700;
