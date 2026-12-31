@@ -22,7 +22,6 @@ export function isFirebaseConfigured() {
 export const APP_CONFIG = {
   appName: 'Hello 2027',
   year: 2027,
-  maxCardsPerEmail: 20,
   maxNoteLength: 250,
   maxNameLength: 30,
   maxRecipientLabelLength: 50,

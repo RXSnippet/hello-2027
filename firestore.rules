@@ -44,7 +44,7 @@ rules_version = '2';
 // Collection: users/{uid}
 // Access: PRIVATE — owner or admin read only; owner create/update only; no delete.
 // Fields (strict allowlist):
-//   - cardCount:   int (required, 0..20; 0 or 1 on create; +/-1 per card change)
+//   - cardCount:   int (required, 0..1000000; 0 or 1 on create; +/-1 per card change)
 //   - updatedAt:   timestamp (required, must equal request.time on create/update)
 //   - publicId:    string (optional, 1..24, ^[A-Za-z0-9_-]+$, immutable once set;
 //                  must be owned by uid in userDirectory/{publicId})
@@ -107,7 +107,7 @@ rules_version = '2';
 //      });
 //    (Sequential write of userDirectory FIRST, then users/{uid}, also works.)
 //
-// 2. CREATE CARD (max 20 per user; include authorPublicId if claimed):
+// 2. CREATE CARD (include authorPublicId if claimed):
 //    Use a Firestore writeBatch():
 //      batch.set(doc(db, 'cards', cardId), {
 //        authorId: user.uid,
@@ -363,7 +363,7 @@ service cloud.firestore {
         hasOnlyAllowedFields(data, allowed) &&
         data.cardCount is int &&
         data.cardCount >= 0 &&
-        data.cardCount <= 20 &&
+        data.cardCount <= 1000000 &&
         data.updatedAt is timestamp &&
         (!('publicId' in data) || isValidPublicId(data.publicId)) &&
         (!('emailHash' in data) || isValidString(data.emailHash, 1, 128)) &&
@@ -407,14 +407,14 @@ service cloud.firestore {
       return existsAfter(userPath) &&
         getAfter(userPath).data.cardCount is int &&
         getAfter(userPath).data.cardCount >= 1 &&
-        getAfter(userPath).data.cardCount <= 20 &&
+        getAfter(userPath).data.cardCount <= 1000000 &&
         (
           (!exists(userPath) && getAfter(userPath).data.cardCount == 1) ||
           (
             exists(userPath) &&
             get(userPath).data.cardCount is int &&
             get(userPath).data.cardCount >= 0 &&
-            get(userPath).data.cardCount < 20 &&
+            get(userPath).data.cardCount < 1000000 &&
             getAfter(userPath).data.cardCount == get(userPath).data.cardCount + 1
           )
         ) &&
@@ -494,8 +494,8 @@ service cloud.firestore {
         )
       );
 
-      // Create: signed-in author, strict schema, no PII, max 20 cards
-      // enforced atomically via users/{uid}.cardCount in the same batch.
+      // Create: signed-in author, strict schema, no PII, cardCount tracked
+      // atomically via users/{uid}.cardCount in the same batch (bounded <= 1000000).
       allow create: if isAuthenticated() &&
         isValidCard(request.resource.data) &&
         request.resource.data.authorId == request.auth.uid &&

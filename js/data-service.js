@@ -426,11 +426,6 @@ class DataService {
     }
     await this._ensureReady();
 
-    const count = await this.getUserCardCount();
-    if (count >= APP_CONFIG.maxCardsPerEmail) {
-      throw new Error(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per account.`);
-    }
-
     const visibility = draft.visibility === 'private' ? 'private' : 'public';
     const recipientPublicId =
       visibility === 'private' ? normalizePublicId(draft.recipientPublicId) : '';

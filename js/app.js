@@ -389,11 +389,11 @@ async function refreshUserQuota() {
     state.userCardCount = 0;
     state.likedCardIds = new Set();
   }
-  $('user-quota-pill').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} yours`;
+  $('user-quota-pill').textContent = `${state.userCardCount} sent`;
   $('user-quota-pill').classList.remove('hidden');
-  $('wizard-quota-badge').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} used`;
+  $('wizard-quota-badge').textContent = `${state.userCardCount} sent`;
   if ($('inbox-quota-pill')) {
-    $('inbox-quota-pill').textContent = `${state.userCardCount}/${APP_CONFIG.maxCardsPerEmail} sent`;
+    $('inbox-quota-pill').textContent = `${state.userCardCount} sent`;
   }
   if ($('inbox-my-id')) {
     $('inbox-my-id').textContent = dataService.currentUser.publicId || 'NY27-----';
@@ -563,9 +563,6 @@ async function goToScreen(target) {
   if (target === 'create') {
     await refreshUserQuota();
     syncDestinationUI();
-    if (state.userCardCount >= APP_CONFIG.maxCardsPerEmail) {
-      showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per account.`);
-    }
     setWizardStep(state.wizardStep);
   }
 }
@@ -1510,11 +1507,6 @@ async function handleConfirmPost() {
   if (state.isPosting) return;
   if (!validateStep1()) {
     setWizardStep(1);
-    return;
-  }
-  if (state.userCardCount >= APP_CONFIG.maxCardsPerEmail) {
-    sfx.error();
-    showToast(`Limit reached: max ${APP_CONFIG.maxCardsPerEmail} cards per email.`);
     return;
   }
 
