@@ -2,12 +2,12 @@
  * Hello 2027 — Modern App Configuration
  */
 export const FIREBASE_CONFIG = {
-  apiKey: 'YOUR_FIREBASE_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-  messagingSenderId: 'YOUR_SENDER_ID',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyDw5FZy8xRThqMRYXs64OITirtC-aRSyaA',
+  authDomain: 'hello2027-wall-rx.firebaseapp.com',
+  projectId: 'hello2027-wall-rx',
+  storageBucket: 'hello2027-wall-rx.firebasestorage.app',
+  messagingSenderId: '1016583649246',
+  appId: '1:1016583649246:web:df14a7cacba4c79382cf4f',
 };
 
 export function isFirebaseConfigured() {
