@@ -19,8 +19,6 @@ const STEP_LABELS = [
 ];
 
 const NEW_YEAR_TARGET_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
-const DEMO_PORTAL_END_MS = new Date(2026, 11, 31, 21, 0, 0, 0).getTime(); // 9:00 PM Dec 31, 2026
-const FORCE_UNLOCK = true; // Temporarily unlocked for live login & UID testing
 const LOCK_MESSAGE = 'It is locked. It will unlock on 1st January 2027.';
 
 const LOCK_ICON_SVG =
@@ -32,8 +30,6 @@ const state = {
   screen: 'home',
   wizardStep: 1,
   previewSide: 'cover', // 'cover' | 'inside'
-  demoActive: false,
-  demoTargetMs: null,
   clockOffsetMs: 0,
   hasCelebrated: false,
   lastTickSec: null,
@@ -120,32 +116,28 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindEvents();
   setupScrollObserver();
 
-  const params = new URLSearchParams(window.location.search);
-  const demoAllowed = Date.now() < DEMO_PORTAL_END_MS;
-  const urlDemo = demoAllowed && params.get('demo') === '1';
-  state.demoActive = urlDemo;
-  const initRes = await dataService.init({ forceDemo: urlDemo });
-  await syncServerClock();
-  updateModeBadges();
-  updateDemoAdminLabel();
+  // Paint countdown immediately without blocking on network/Firebase
+  updateLockUI();
+  tickClock();
+  setInterval(tickClock, 250);
 
-  if (getSyncedNow() >= DEMO_PORTAL_END_MS) {
-    state.demoActive = false;
-  }
+  // Run server clock sync and Firebase initialization in parallel
+  const [, initOutcome] = await Promise.allSettled([
+    syncServerClock(),
+    dataService.init(),
+  ]);
 
-  if (urlDemo && getSyncedNow() < DEMO_PORTAL_END_MS) {
-    openDemoPanel(true);
-  } else if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
+  if (getSyncedNow() >= NEW_YEAR_TARGET_MS && !state.hasCelebrated) {
     state.hasCelebrated = true;
     showCelebrationPopup(false);
     $('midnight-banner').classList.remove('hidden');
   }
-  updateDemoCutoffUI();
   updateLockUI();
   tickClock();
-  setInterval(tickClock, 200);
 
-  if (initRes.user) refreshUserQuota();
+  if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
+    refreshUserQuota();
+  }
 });
 
 /* ============================================================================
@@ -172,7 +164,6 @@ function initMusicPlayer() {
 
   audio.volume = 0.72;
   audio.loop = false;
-  audio.src = `./audio/${encodeURIComponent(PLAYLIST[0])}`;
 
   audio.addEventListener('play', () => {
     music.playing = true;
@@ -338,18 +329,6 @@ function handleCdPlayerClick() {
   updateCdPlayerUI();
 }
 
-function updateModeBadges() {
-  const pill = $('demo-pill-label');
-  if (pill) pill.textContent = dataService.isDemo() ? 'Demo' : 'Live';
-}
-
-function updateDemoAdminLabel() {
-  const btn = $('demo-admin-toggle-btn');
-  if (!btn) return;
-  const active = dataService.isDemo() ? dataService.demoAdmin : dataService.isAdmin;
-  btn.textContent = `Admin: ${active ? 'On' : 'Off'}`;
-}
-
 async function refreshUserQuota() {
   if (!dataService.currentUser) {
     state.userCardCount = 0;
@@ -381,11 +360,6 @@ async function refreshUserQuota() {
   $('logout-btn').classList.remove('hidden');
 }
 
-function openDemoPanel(open) {
-  $('demo-panel').classList.toggle('hidden', !open);
-  $('demo-toggle-btn').setAttribute('aria-expanded', String(open));
-}
-
 /* ============================================================================
    NAVIGATION
    ============================================================================ */
@@ -410,13 +384,7 @@ async function syncServerClock() {
 }
 
 function isWallUnlocked() {
-  return (
-    FORCE_UNLOCK ||
-    state.hasCelebrated ||
-    state.demoActive ||
-    Boolean(state.demoTargetMs) ||
-    getSyncedNow() >= NEW_YEAR_TARGET_MS
-  );
+  return state.hasCelebrated || getSyncedNow() >= NEW_YEAR_TARGET_MS;
 }
 
 function updateLockUI() {
@@ -535,63 +503,15 @@ function updateFlipUnit(unit, val) {
   card.classList.add('is-flipping');
 }
 
-function isDemoPortalOpen() {
-  return getSyncedNow() < DEMO_PORTAL_END_MS;
-}
-
-function updateDemoCutoffUI() {
-  const timerWrap = $('demo-cutoff-timer');
-  const timeEl = $('demo-cutoff-time');
-  const demoBtn = $('demo-toggle-btn');
-  const demoPanel = $('demo-panel');
-  const remaining = DEMO_PORTAL_END_MS - getSyncedNow();
-
-  if (remaining <= 0) {
-    if (demoBtn) demoBtn.classList.add('hidden');
-    if (demoPanel) demoPanel.classList.add('hidden');
-    if (timerWrap) {
-      timerWrap.classList.add('closed');
-      timerWrap.textContent = 'Demo portal is now closed';
-    }
-    if (state.demoActive || state.demoTargetMs) {
-      state.demoActive = false;
-      state.demoTargetMs = null;
-      state.lastTickSec = null;
-      state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
-      if (getSyncedNow() < NEW_YEAR_TARGET_MS) {
-        state.hasCelebrated = false;
-        $('celebration-modal')?.classList.add('hidden');
-        $('midnight-banner')?.classList.add('hidden');
-        $('final-ten-overlay')?.classList.add('hidden');
-        if (state.screen !== 'home') goToScreen('home');
-      }
-      updateLockUI();
-    }
-    return;
-  }
-
-  if (demoBtn) demoBtn.classList.remove('hidden');
-  if (timerWrap && timeEl) {
-    const totalSec = Math.ceil(remaining / 1000);
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    timeEl.textContent = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
-  }
-}
-
 function tickClock() {
-  updateDemoCutoffUI();
   const nowMs = getSyncedNow();
-  const targetMs = state.demoTargetMs ?? NEW_YEAR_TARGET_MS;
-  const diff = targetMs - nowMs;
+  const diff = NEW_YEAR_TARGET_MS - nowMs;
 
-  if (diff <= 0 || (state.hasCelebrated && !state.demoTargetMs)) {
+  if (diff <= 0 || state.hasCelebrated) {
     $('flip-clock').classList.add('hidden');
     $('final-ten-overlay').classList.add('hidden');
     if (!state.hasCelebrated) {
       state.hasCelebrated = true;
-      state.demoTargetMs = null;
       $('midnight-banner').classList.remove('hidden');
       updateLockUI();
       showCelebrationPopup(true);
@@ -627,27 +547,9 @@ function tickClock() {
   }
 }
 
-function startLast10Demo() {
-  sfx.tap(1.15);
-  dataService.enableDemoMode();
-  state.demoActive = true;
-  state.hasCelebrated = false;
-  state.lastTickSec = null;
-  state.demoTargetMs = getSyncedNow() + 10_200;
-  $('celebration-modal').classList.add('hidden');
-  $('midnight-banner').classList.add('hidden');
-  openDemoPanel(false);
-  updateModeBadges();
-  updateLockUI();
-  goToScreen('home');
-  tickClock();
-}
-
 function showCelebrationPopup(playAudio = true) {
   $('final-ten-overlay').classList.add('hidden');
   $('flip-clock').classList.add('hidden');
-  state.demoTargetMs = null;
-  updateModeBadges();
   updateLockUI();
   $('celebration-modal').classList.remove('hidden');
   fx.fireworksShow();
@@ -1632,79 +1534,6 @@ function bindEvents() {
   $('cd-player-btn')?.addEventListener('click', handleCdPlayerClick);
   $('cd-song-popup')?.addEventListener('click', hideCdPopup);
 
-  $('demo-toggle-btn').addEventListener('click', () => {
-    if (!isDemoPortalOpen()) {
-      showToast('Demo portal is closed.');
-      return;
-    }
-    sfx.tap(1.15);
-    openDemoPanel($('demo-panel').classList.contains('hidden'));
-  });
-  $('demo-close-btn').addEventListener('click', () => openDemoPanel(false));
-
-  $('demo-last10-btn').addEventListener('click', startLast10Demo);
-
-  $('demo-celebrate-btn').addEventListener('click', () => {
-    openDemoPanel(false);
-    state.demoActive = true;
-    state.hasCelebrated = true;
-    updateLockUI();
-    $('midnight-banner').classList.remove('hidden');
-    showCelebrationPopup(true);
-  });
-
-  $('demo-skip-login-btn').addEventListener('click', async () => {
-    sfx.success();
-    dataService.skipDemoLogin();
-    state.demoActive = true;
-    updateModeBadges();
-    updateLockUI();
-    openDemoPanel(false);
-    await goToScreen('postbox');
-    showToast('Demo mode active (localStorage only).');
-  });
-
-  $('demo-load12-btn').addEventListener('click', async () => {
-    sfx.tap(1.2);
-    dataService.enableDemoMode();
-    dataService.loadSample12Cards();
-    state.demoActive = true;
-    updateModeBadges();
-    updateLockUI();
-    openDemoPanel(false);
-    await goToScreen('postbox');
-    showToast('Loaded 12 sticker cards!');
-  });
-
-  $('demo-admin-toggle-btn').addEventListener('click', async () => {
-    sfx.tap(1.1);
-    dataService.enableDemoMode();
-    dataService.toggleDemoAdmin();
-    updateDemoAdminLabel();
-    showToast(`Demo Admin ${dataService.demoAdmin ? 'ON' : 'OFF'}`);
-    if (state.screen === 'postbox') await loadWall({ reset: true, onlyMine: false });
-  });
-
-  $('demo-reset-btn').addEventListener('click', async () => {
-    sfx.tap(0.95);
-    dataService.resetDemoData();
-    state.demoActive = false;
-    state.demoTargetMs = null;
-    state.hasCelebrated = false;
-    state.lastTickSec = null;
-    state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
-    $('midnight-banner').classList.add('hidden');
-    $('celebration-modal').classList.add('hidden');
-    $('final-ten-overlay').classList.add('hidden');
-    openDemoPanel(false);
-    updateModeBadges();
-    updateLockUI();
-    await refreshUserQuota();
-    await goToScreen('home');
-    tickClock();
-    showToast('Demo data reset!');
-  });
-
   $('scroll-down-cta').addEventListener('click', () => {
     if (!isWallUnlocked()) {
       sfx.error();
@@ -1756,17 +1585,6 @@ function bindEvents() {
 
   $('login-close-btn').addEventListener('click', closeLoginModal);
   $('login-form').addEventListener('submit', handleLoginSubmit);
-  $('login-demo-skip-btn').addEventListener('click', async () => {
-    sfx.success();
-    dataService.skipDemoLogin();
-    updateModeBadges();
-    closeLoginModal();
-    await refreshUserQuota();
-    const next = state.pendingRouteAfterLogin || 'postbox';
-    state.pendingRouteAfterLogin = null;
-    await goToScreen(next);
-    showToast('Using Demo Mode (localStorage only).');
-  });
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

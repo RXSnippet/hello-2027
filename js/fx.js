@@ -27,7 +27,16 @@ export class FxEngine {
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this._initStars();
+    this._starsPaused = false;
     if (!reducedMotion) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this._starsPaused = true;
+        } else if (this._starsPaused) {
+          this._starsPaused = false;
+          this._loopStars();
+        }
+      });
       this._loopStars();
     } else {
       this._drawStarsStatic();
@@ -77,6 +86,10 @@ export class FxEngine {
   }
 
   _loopStars() {
+    if (this._starsPaused || document.hidden) {
+      this._starsPaused = true;
+      return;
+    }
     const ctx = this.sCtx;
     ctx.clearRect(0, 0, this.w, this.h);
     for (const s of this.stars) {

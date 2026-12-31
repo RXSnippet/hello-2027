@@ -1,23 +1,13 @@
 /**
- * Hello 2027 — Dual-Mode Data Service
- * Features: Unique shareable user IDs (NY27-XXXXX), Public Wall sorted by Likes,
- * Heart Likes toggle, Private Friend Mail Inbox (Received + Sent), and
- * custom "To" dedication lines.
- * - DEMO MODE: 100% localStorage (`hello2027_demo_*`). Never writes to Firestore.
- * - REAL MODE: Firebase Auth (Email Link, no password) + Cloud Firestore with
- *   batched writes matching `firestore.rules`.
+ * Hello 2027 — Firebase Data Service (Real System Only)
+ * Features: Fixed permanent Firebase UID & shareable NY27-XXXXX ID per email,
+ * Public Wall ranked by Likes, Heart Likes toggle, and Private Friend Mail Inbox.
  */
-import { APP_CONFIG, FIREBASE_CONFIG, isFirebaseConfigured } from './config.js';
-import { buildSeedCards } from './seed-cards.js';
+import { APP_CONFIG, FIREBASE_CONFIG } from './config.js';
 import { cleanPlainText } from './safety.js';
 
-const DEMO_CARDS_KEY = 'hello2027_demo_cards_v6';
-const DEMO_USER_KEY = 'hello2027_demo_user_v2';
-const DEMO_REPORTS_KEY = 'hello2027_demo_reports_v1';
-const DEMO_LIKES_KEY = 'hello2027_demo_likes_v1';
-const DEMO_ADMIN_KEY = 'hello2027_demo_admin_v1';
 const SEEN_MAIL_KEY_PREFIX = 'hello2027_seen_mail_v1_';
-const EMAIL_LINK_KEY = 'hello2027_email_for_signin';
+const LAST_EMAIL_KEY = 'hello2027_email_for_signin';
 
 export function buildDefaultRupamMail(recipientPublicId) {
   return {
@@ -66,7 +56,6 @@ export function isValidPublicIdFormat(raw) {
 }
 
 function generatePublicIdFromSeed(seedStr) {
-  // Deterministic 5-char unambiguous code (e.g., NY27-R8K2P)
   let h1 = 5381;
   let h2 = 2166136261;
   for (let i = 0; i < seedStr.length; i++) {
@@ -105,7 +94,6 @@ async function deriveEmailCredential(cleanEmail) {
       .join('');
     return `H27#${hex.slice(0, 32)}!`;
   }
-  // Safe deterministic fallback if subtle crypto is unavailable
   let h1 = 5381;
   let h2 = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -118,80 +106,22 @@ async function deriveEmailCredential(cleanEmail) {
 
 class DataService {
   constructor() {
-    this.mode = 'demo'; // 'demo' | 'firebase'
     this.fb = null;
     this.auth = null;
     this.db = null;
     this.currentUser = null;
     this.isAdmin = false;
     this.lastWallCursor = null;
-    this.demoAdmin = false;
-    try {
-      this.demoAdmin = localStorage.getItem(DEMO_ADMIN_KEY) === '1';
-    } catch {
-      this.demoAdmin = false;
-    }
+    this._initPromise = null;
   }
 
-  async init({ forceDemo = false } = {}) {
-    if (!forceDemo && isFirebaseConfigured()) {
-      try {
-        await this._initFirebase();
-        this.mode = 'firebase';
-        return { mode: 'firebase', user: this.currentUser };
-      } catch (err) {
-        console.warn('Firebase init failed; falling back to Demo Mode:', err);
-      }
-    }
-    this.mode = 'demo';
-    this._ensureDemoSeeded();
-    this.currentUser = this._loadDemoUser();
-    if (this.currentUser) this._ensureDemoWelcomeMail(this.currentUser);
-    this.isAdmin = this.demoAdmin;
-    return { mode: 'demo', user: this.currentUser };
-  }
-
-  enableDemoMode() {
-    this.mode = 'demo';
-    this._ensureDemoSeeded();
-    this.currentUser = this._loadDemoUser();
-    if (this.currentUser) this._ensureDemoWelcomeMail(this.currentUser);
-    this.isAdmin = this.demoAdmin;
-  }
-
-  isDemo() {
-    return this.mode === 'demo';
-  }
-
-  toggleDemoAdmin() {
-    this.demoAdmin = !this.demoAdmin;
-    try {
-      localStorage.setItem(DEMO_ADMIN_KEY, this.demoAdmin ? '1' : '0');
-    } catch {
-      // ignore
-    }
-    if (this.isDemo()) this.isAdmin = this.demoAdmin;
-    return this.demoAdmin;
-  }
-
-  /* --------------------------------------------------------------------------
-     DEMO MODE (localStorage only — never touches Firebase)
-     -------------------------------------------------------------------------- */
-  _ensureDemoSeeded() {
-    try {
-      const raw = localStorage.getItem(DEMO_CARDS_KEY);
-      if (!raw) {
-        localStorage.setItem(DEMO_CARDS_KEY, JSON.stringify(buildSeedCards()));
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  _ensureDemoWelcomeMail(user) {
-    if (!user?.publicId) return;
-    // Default Rupam Bhai mail is injected cleanly inside fetchInbox() so it
-    // works identically in both Demo Mode and Firebase Mode with zero dupes.
+  async init() {
+    if (this._initPromise) return this._initPromise;
+    this._initPromise = (async () => {
+      await this._initFirebase();
+      return { user: this.currentUser };
+    })();
+    return this._initPromise;
   }
 
   getSeenMailIds() {
@@ -219,114 +149,6 @@ class DataService {
     }
   }
 
-  _loadDemoCards() {
-    try {
-      const raw = localStorage.getItem(DEMO_CARDS_KEY);
-      if (!raw) {
-        const seed = buildSeedCards();
-        localStorage.setItem(DEMO_CARDS_KEY, JSON.stringify(seed));
-        return seed;
-      }
-      const arr = JSON.parse(raw);
-      if (!Array.isArray(arr)) return buildSeedCards();
-      return arr.map((c) => ({
-        visibility: 'public',
-        recipientPublicId: '',
-        recipientLabel: '',
-        authorPublicId: 'NY27-GUEST',
-        likeCount: 0,
-        ...c,
-      }));
-    } catch {
-      return buildSeedCards();
-    }
-  }
-
-  _saveDemoCards(cards) {
-    try {
-      localStorage.setItem(DEMO_CARDS_KEY, JSON.stringify(cards));
-    } catch {
-      // ignore
-    }
-  }
-
-  _loadDemoLikes() {
-    try {
-      const raw = localStorage.getItem(DEMO_LIKES_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  }
-
-  _saveDemoLikes(map) {
-    try {
-      localStorage.setItem(DEMO_LIKES_KEY, JSON.stringify(map));
-    } catch {
-      // ignore
-    }
-  }
-
-  _loadDemoUser() {
-    try {
-      const raw = localStorage.getItem(DEMO_USER_KEY);
-      if (!raw) return null;
-      const u = JSON.parse(raw);
-      if (!u.publicId) u.publicId = generatePublicIdFromSeed(u.uid || 'guest');
-      return u;
-    } catch {
-      return null;
-    }
-  }
-
-  _saveDemoUser(email = 'demo@hello2027.local') {
-    const cleanEmail = email.trim().toLowerCase();
-    const uid = `demo-${this._simpleHash(cleanEmail)}`;
-    const publicId = generatePublicIdFromSeed(cleanEmail);
-    const user = { uid, publicId, isDemo: true, displayLabel: 'Signed in' };
-    try {
-      localStorage.setItem(DEMO_USER_KEY, JSON.stringify(user));
-    } catch {
-      // ignore
-    }
-    this.currentUser = user;
-    this._ensureDemoWelcomeMail(user);
-    return user;
-  }
-
-  _simpleHash(str) {
-    let h = 5381;
-    for (let i = 0; i < str.length; i++) h = (h * 33) ^ str.charCodeAt(i);
-    return Math.abs(h >>> 0).toString(36);
-  }
-
-  loadSample12Cards() {
-    const sample = buildSeedCards();
-    const existing = this._loadDemoCards();
-    const userCards = existing.filter((c) => !String(c.id).startsWith('sample-'));
-    this._saveDemoCards([...userCards, ...sample]);
-    return [...userCards, ...sample];
-  }
-
-  resetDemoData() {
-    try {
-      if (this.currentUser?.publicId) {
-        localStorage.removeItem(SEEN_MAIL_KEY_PREFIX + this.currentUser.publicId);
-      }
-      localStorage.removeItem(DEMO_REPORTS_KEY);
-      localStorage.removeItem(DEMO_LIKES_KEY);
-      localStorage.removeItem(DEMO_USER_KEY);
-      localStorage.setItem(DEMO_CARDS_KEY, JSON.stringify(buildSeedCards()));
-    } catch {
-      // ignore
-    }
-    this.currentUser = null;
-    this.lastWallCursor = null;
-  }
-
-  /* --------------------------------------------------------------------------
-     FIREBASE MODE (CDN modular SDK v10.14.1)
-     -------------------------------------------------------------------------- */
   async _initFirebase() {
     const [appMod, authMod, fsMod] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
@@ -342,34 +164,16 @@ class DataService {
     this.auth = authMod.getAuth(app);
     this.db = fsMod.getFirestore(app);
 
-    if (authMod.isSignInWithEmailLink(this.auth, window.location.href)) {
-      let email = '';
-      try {
-        email = localStorage.getItem(EMAIL_LINK_KEY) || '';
-      } catch {
-        email = '';
-      }
-      if (!email) {
-        email = window.prompt('Please confirm your email address to finish signing in:') || '';
-      }
-      if (email) {
-        await authMod.signInWithEmailLink(this.auth, email, window.location.href);
-        try {
-          localStorage.removeItem(EMAIL_LINK_KEY);
-        } catch {
-          // ignore
-        }
-        window.history.replaceState({}, document.title, window.location.pathname);
-      }
-    }
-
     await new Promise((resolve) => {
       const unsub = authMod.onAuthStateChanged(this.auth, async (user) => {
         unsub();
         if (user) {
-          const publicId = await this._ensureFirebasePublicId(user.uid);
-          this.currentUser = { uid: user.uid, publicId, isDemo: false, displayLabel: 'Signed in' };
-          this.isAdmin = await this._checkFirebaseAdmin(user);
+          const [publicId, isAdmin] = await Promise.all([
+            this._ensureFirebasePublicId(user.uid),
+            this._checkFirebaseAdmin(user),
+          ]);
+          this.currentUser = { uid: user.uid, publicId, displayLabel: 'Signed in' };
+          this.isAdmin = isAdmin;
         } else {
           this.currentUser = null;
           this.isAdmin = false;
@@ -377,6 +181,10 @@ class DataService {
         resolve();
       });
     });
+  }
+
+  async _ensureReady() {
+    if (!this.fb) await this.init();
   }
 
   async _ensureFirebasePublicId(uid) {
@@ -387,7 +195,6 @@ class DataService {
       return snap.data().publicId;
     }
 
-    // Reserve a unique NY27-XXXXX publicId in userDirectory + save on users/{uid}
     for (let attempt = 0; attempt < 5; attempt++) {
       const candidate =
         attempt === 0 ? generatePublicIdFromSeed(uid) : generateRandomPublicId();
@@ -436,20 +243,15 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     AUTH (Instant Login with Fixed Permanent Firebase UID per Email)
+     AUTH (Fixed Permanent Firebase UID & NY27 ID per Email)
      -------------------------------------------------------------------------- */
   async sendEmailLogin(email) {
+    await this._ensureReady();
     const cleanEmail = email.trim().toLowerCase();
-    if (this.isDemo()) {
-      const user = this._saveDemoUser(cleanEmail);
-      return { status: 'signed_in', user };
-    }
-
     const { authMod } = this.fb;
     const secret = await deriveEmailCredential(cleanEmail);
     let fbUser = null;
 
-    // Try signing into the existing account for this email first so the UID never changes
     try {
       const cred = await authMod.signInWithEmailAndPassword(this.auth, cleanEmail, secret);
       fbUser = cred.user;
@@ -460,7 +262,6 @@ class DataService {
         code === 'auth/invalid-credential' ||
         code === 'auth/invalid-login-credentials'
       ) {
-        // First time this email signs in — create permanent account with fixed UID
         const cred = await authMod.createUserWithEmailAndPassword(this.auth, cleanEmail, secret);
         fbUser = cred.user;
       } else {
@@ -468,50 +269,37 @@ class DataService {
       }
     }
 
-    const publicId = await this._ensureFirebasePublicId(fbUser.uid);
+    const [publicId, isAdmin] = await Promise.all([
+      this._ensureFirebasePublicId(fbUser.uid),
+      this._checkFirebaseAdmin(fbUser),
+    ]);
     try {
-      localStorage.setItem(EMAIL_LINK_KEY, cleanEmail);
+      localStorage.setItem(LAST_EMAIL_KEY, cleanEmail);
     } catch {
       // ignore
     }
     this.currentUser = {
       uid: fbUser.uid,
       publicId,
-      isDemo: false,
       displayLabel: 'Signed in',
     };
-    this.isAdmin = await this._checkFirebaseAdmin(fbUser);
+    this.isAdmin = isAdmin;
     return { status: 'signed_in', user: this.currentUser };
   }
 
-  skipDemoLogin() {
-    this.enableDemoMode();
-    return this._saveDemoUser('guest-demo@hello2027.local');
-  }
-
   async signOut() {
-    if (this.isDemo()) {
-      try {
-        localStorage.removeItem(DEMO_USER_KEY);
-      } catch {
-        // ignore
-      }
-      this.currentUser = null;
-      return;
-    }
+    await this._ensureReady();
     await this.fb.authMod.signOut(this.auth);
     this.currentUser = null;
     this.isAdmin = false;
   }
 
   /* --------------------------------------------------------------------------
-     CARDS: QUOTA / PUBLIC WALL (SORTED BY LIKES) / INBOX
+     CARDS: QUOTA / PUBLIC WALL (RANKED BY LIKES) / INBOX
      -------------------------------------------------------------------------- */
   async getUserCardCount() {
     if (!this.currentUser) return 0;
-    if (this.isDemo()) {
-      return this._loadDemoCards().filter((c) => c.authorId === this.currentUser.uid).length;
-    }
+    await this._ensureReady();
     const { fsMod } = this.fb;
     const snap = await fsMod.getDoc(fsMod.doc(this.db, 'users', this.currentUser.uid));
     return snap.exists() ? Number(snap.data().cardCount || 0) : 0;
@@ -519,17 +307,7 @@ class DataService {
 
   async getLikedCardIds() {
     if (!this.currentUser) return new Set();
-    if (this.isDemo()) {
-      const likes = this._loadDemoLikes();
-      const set = new Set();
-      const suffix = `_${this.currentUser.uid}`;
-      for (const k of Object.keys(likes)) {
-        if (likes[k] && k.endsWith(suffix)) {
-          set.add(k.slice(0, -suffix.length));
-        }
-      }
-      return set;
-    }
+    await this._ensureReady();
     const { fsMod } = this.fb;
     const q = fsMod.query(
       fsMod.collection(this.db, 'cardLikes'),
@@ -547,27 +325,9 @@ class DataService {
       throw new Error('Only public notes can be liked.');
     }
 
-    const likeKey = `${card.id}_${this.currentUser.uid}`;
-
-    if (this.isDemo()) {
-      const likes = this._loadDemoLikes();
-      const currentlyLiked = Boolean(likes[likeKey]);
-      const nextLiked = !currentlyLiked;
-      if (nextLiked) likes[likeKey] = true;
-      else delete likes[likeKey];
-      this._saveDemoLikes(likes);
-
-      let nextCount = Number(card.likeCount || 0);
-      const cards = this._loadDemoCards().map((c) => {
-        if (c.id !== card.id) return c;
-        nextCount = Math.max(0, Number(c.likeCount || 0) + (nextLiked ? 1 : -1));
-        return { ...c, likeCount: nextCount };
-      });
-      this._saveDemoCards(cards);
-      return { liked: nextLiked, likeCount: nextCount };
-    }
-
+    await this._ensureReady();
     const { fsMod } = this.fb;
+    const likeKey = `${card.id}_${this.currentUser.uid}`;
     const likeRef = fsMod.doc(this.db, 'cardLikes', likeKey);
     const cardRef = fsMod.doc(this.db, 'cards', card.id);
     const likeSnap = await fsMod.getDoc(likeRef);
@@ -595,28 +355,8 @@ class DataService {
   }
 
   async fetchWallPage({ reset = false } = {}) {
+    await this._ensureReady();
     if (reset) this.lastWallCursor = null;
-
-    if (this.isDemo()) {
-      let list = this._loadDemoCards().filter((c) => (c.visibility || 'public') === 'public');
-      if (!this.isAdmin) list = list.filter((c) => !c.hidden);
-
-      // Sort Public Wall by LIKES descending, then newest first
-      list.sort((a, b) => {
-        const diff = Number(b.likeCount || 0) - Number(a.likeCount || 0);
-        if (diff !== 0) return diff;
-        return Number(b.createdAt || 0) - Number(a.createdAt || 0);
-      });
-
-      const start = reset ? 0 : this.lastWallCursor || 0;
-      const slice = list.slice(start, start + APP_CONFIG.wallPageSize);
-      this.lastWallCursor = start + slice.length;
-      return {
-        cards: slice,
-        total: list.length,
-        hasMore: this.lastWallCursor < list.length,
-      };
-    }
 
     const { fsMod } = this.fb;
     const constraints = [];
@@ -644,31 +384,8 @@ class DataService {
 
   async fetchInbox() {
     if (!this.currentUser) return { received: [], sent: [] };
+    await this._ensureReady();
     const defaultMail = buildDefaultRupamMail(this.currentUser.publicId);
-
-    if (this.isDemo()) {
-      const all = this._loadDemoCards();
-      const myPubId = String(this.currentUser.publicId || '').toUpperCase();
-      const friendReceived = all
-        .filter(
-          (c) =>
-            !c.hidden &&
-            c.visibility === 'private' &&
-            String(c.recipientPublicId || '').toUpperCase() === myPubId
-        )
-        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-
-      const received = [
-        ...friendReceived,
-        defaultMail,
-      ];
-
-      const sent = all
-        .filter((c) => c.authorId === this.currentUser.uid)
-        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-
-      return { received, sent };
-    }
 
     const { fsMod } = this.fb;
     const [recSnap, sentSnap] = await Promise.all([
@@ -707,6 +424,7 @@ class DataService {
     if (!this.currentUser) {
       throw new Error('Please sign in with your email first.');
     }
+    await this._ensureReady();
 
     const count = await this.getUserCardCount();
     if (count >= APP_CONFIG.maxCardsPerEmail) {
@@ -725,9 +443,8 @@ class DataService {
       throw new Error("Please enter your friend's valid ID (e.g. NY27-AB3CD).");
     }
 
-    // In Firebase mode, confirm friend ID exists before delivering private mail
-    if (visibility === 'private' && !this.isDemo()) {
-      const { fsMod } = this.fb;
+    const { fsMod } = this.fb;
+    if (visibility === 'private') {
       const dirSnap = await fsMod.getDoc(fsMod.doc(this.db, 'userDirectory', recipientPublicId));
       if (!dirSnap.exists()) {
         throw new Error(`No user found with ID ${recipientPublicId}. Double-check with your friend!`);
@@ -763,18 +480,6 @@ class DataService {
       reportCount: 0,
     };
 
-    if (this.isDemo()) {
-      const card = {
-        id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        ...sanitizedPayload,
-        createdAt: Date.now(),
-      };
-      const all = this._loadDemoCards();
-      this._saveDemoCards([card, ...all]);
-      return card;
-    }
-
-    const { fsMod } = this.fb;
     const cardRef = fsMod.doc(fsMod.collection(this.db, 'cards'));
     const userRef = fsMod.doc(this.db, 'users', this.currentUser.uid);
     const userSnap = await fsMod.getDoc(userRef);
@@ -797,7 +502,6 @@ class DataService {
         updatedAt: fsMod.serverTimestamp(),
       });
     }
-
     await batch.commit();
     return {
       id: cardRef.id,
@@ -807,72 +511,11 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     REPORT CARD
-     -------------------------------------------------------------------------- */
-  async reportCard(cardId, reason = 'Inappropriate language') {
-    if (!this.currentUser) {
-      throw new Error('Sign in with your email to report a card.');
-    }
-
-    const safeReason = cleanPlainText(reason, 120);
-
-    if (this.isDemo()) {
-      let reported = {};
-      try {
-        reported = JSON.parse(localStorage.getItem(DEMO_REPORTS_KEY) || '{}');
-      } catch {
-        reported = {};
-      }
-      const key = `${cardId}_${this.currentUser.uid}`;
-      if (reported[key]) {
-        throw new Error('You already reported this card.');
-      }
-      reported[key] = safeReason;
-      try {
-        localStorage.setItem(DEMO_REPORTS_KEY, JSON.stringify(reported));
-      } catch {
-        // ignore
-      }
-      const cards = this._loadDemoCards().map((c) =>
-        c.id === cardId ? { ...c, reportCount: (c.reportCount || 0) + 1 } : c
-      );
-      this._saveDemoCards(cards);
-      return true;
-    }
-
-    const { fsMod } = this.fb;
-    const reportId = `${cardId}_${this.currentUser.uid}`;
-    const reportRef = fsMod.doc(this.db, 'reports', reportId);
-    const cardRef = fsMod.doc(this.db, 'cards', cardId);
-
-    const batch = fsMod.writeBatch(this.db);
-    batch.set(reportRef, {
-      cardId,
-      reporterId: this.currentUser.uid,
-      reason: safeReason,
-      createdAt: fsMod.serverTimestamp(),
-    });
-    batch.update(cardRef, {
-      reportCount: fsMod.increment(1),
-    });
-    await batch.commit();
-    return true;
-  }
-
-  /* --------------------------------------------------------------------------
      ADMIN: HIDE / RESTORE CARD
      -------------------------------------------------------------------------- */
   async setCardHidden(cardId, hidden = true) {
     if (!this.isAdmin) throw new Error('Admin access required.');
-
-    if (this.isDemo()) {
-      const cards = this._loadDemoCards().map((c) =>
-        c.id === cardId ? { ...c, hidden: Boolean(hidden) } : c
-      );
-      this._saveDemoCards(cards);
-      return true;
-    }
-
+    await this._ensureReady();
     const { fsMod } = this.fb;
     await fsMod.updateDoc(fsMod.doc(this.db, 'cards', cardId), {
       hidden: Boolean(hidden),
@@ -886,14 +529,9 @@ class DataService {
      -------------------------------------------------------------------------- */
   async deleteCard(card) {
     if (!this.currentUser) throw new Error('Sign in required.');
+    await this._ensureReady();
     const isOwner = card.authorId === this.currentUser.uid;
     if (!isOwner && !this.isAdmin) throw new Error('Not allowed.');
-
-    if (this.isDemo()) {
-      const cards = this._loadDemoCards().filter((c) => c.id !== card.id);
-      this._saveDemoCards(cards);
-      return true;
-    }
 
     const { fsMod } = this.fb;
     if (isOwner) {
