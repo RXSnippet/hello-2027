@@ -125,6 +125,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('pointerdown', unlockOnce, { passive: true });
 
   $('celeb-note-text').textContent = APP_CONFIG.celebrationNote;
+  // Start 10s intro IMMEDIATELY at 0ms while clock sync & Firebase load in background
+  startFirstVisitIntro();
   initMusicPlayer();
   buildCoverAndFontPickers();
   buildStickerPicker();
@@ -133,17 +135,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Paint countdown immediately without blocking on network/Firebase
   updateLockUI();
-  tickClock();
   setInterval(tickClock, 200);
 
   // Re-sync clock every 60s and immediately when tab returns from background
   setInterval(() => {
-    if (!state.hasCelebrated && getSyncedNow() < NEW_YEAR_TARGET_MS) {
-      syncServerClock().then(() => {
-        updateLockUI();
-        tickClock();
-      });
-    }
+    syncServerClock().then(() => {
+      updateLockUI();
+      tickClock();
+    });
   }, 60_000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
@@ -165,12 +164,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('midnight-banner')?.classList.remove('hidden');
     updateLockUI();
     tickClock();
-    await goToScreen('home');
     if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
       refreshUserQuota();
     }
-    startFirstVisitIntro();
   } else {
+    // Safety fallback if server clock is still before midnight
+    if (state.introActive) {
+      clearInterval(state.introTimer);
+      state.introTimer = null;
+      state.introActive = false;
+      $('final-ten-overlay')?.classList.add('hidden');
+      $('intro-skip-btn')?.classList.add('hidden');
+    }
     updateLockUI();
     tickClock();
     await goToScreen('home');

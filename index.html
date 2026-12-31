@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Instrument+Serif:ital@0;1&family=Kalam:wght@400;700&family=Lilita+One&family=Plus+Jakarta+Sans:wght@600;700&family=Rubik:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./css/styles.css?v=20270106" />
+    <link rel="stylesheet" href="./css/styles.css?v=20270107" />
   </head>
   <body>
     <!-- DESKTOP GATE (> 480px): strictly "Please open on your phone." -->
@@ -683,10 +683,10 @@
         </button>
       </nav>
 
-      <!-- SCREEN 2 / FIRST-VISIT 10s INTRO: Dramatic Orange Poster Flood -->
-      <div id="final-ten-overlay" class="final-ten hidden" aria-live="assertive">
+      <!-- SCREEN 2 / EVERY-VISIT 10s INTRO: Dramatic Orange Poster Flood (visible immediately at 0ms) -->
+      <div id="final-ten-overlay" class="final-ten" aria-live="assertive">
         <div class="final-ten-top">
-          <span id="final-ten-badge" class="poster-pill final-ten-badge">FINAL 10s</span>
+          <span id="final-ten-badge" class="poster-pill final-ten-badge">WELCOME TO 2027</span>
         </div>
         <div class="final-ten-center">
           <div class="sticker-deco f10-sparkle" aria-hidden="true">
@@ -694,9 +694,9 @@
               <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="#FFD23F" stroke="#FDF0D2" stroke-width="4" stroke-linejoin="round" />
             </svg>
           </div>
-          <div id="final-ten-kicker" class="final-ten-kicker">Seconds to midnight</div>
+          <div id="final-ten-kicker" class="final-ten-kicker">Starting celebration in</div>
           <div id="final-ten-number" class="final-ten-number">10</div>
-          <button id="intro-skip-btn" class="intro-skip-btn hidden" type="button" aria-label="Skip countdown">
+          <button id="intro-skip-btn" class="intro-skip-btn" type="button" aria-label="Skip countdown">
             Skip →
           </button>
           <div class="sticker-deco f10-burst" aria-hidden="true">
@@ -910,6 +910,6 @@
     </div>
 
     <audio id="bg-music-audio" preload="none" playsinline></audio>
-    <script type="module" src="./js/app.js?v=20270106"></script>
+    <script type="module" src="./js/app.js?v=20270107"></script>
   </body>
 </html>
