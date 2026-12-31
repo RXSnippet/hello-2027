@@ -31,13 +31,18 @@ class SoundEngine {
     return this.muted;
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
+  setMuted(muted) {
+    this.muted = Boolean(muted);
     try {
       localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
     } catch {
       // ignore
     }
+    return this.muted;
+  }
+
+  toggleMute() {
+    this.setMuted(!this.muted);
     if (!this.muted) {
       this.unlock();
       this.tap(1.15);

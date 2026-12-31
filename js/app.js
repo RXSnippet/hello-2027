@@ -79,6 +79,27 @@ function defaultDraft() {
   };
 }
 
+const PLAYLIST = [
+  'As It Was (Instrumental).mp3',
+  'The Weeknd - Blinding Lights (Official Instrumental).mp3',
+];
+
+const music = {
+  audio: null,
+  trackIndex: 0,
+  muted: false,
+  playing: false,
+  waitingForGesture: false,
+  infoOpen: false,
+  startTimer: null,
+  popupTimer: null,
+  gestureListener: null,
+};
+
+function songNameFromFile(fileName) {
+  return String(fileName || '').replace(/\.mp3$/i, '');
+}
+
 let fx = null;
 let toastTimer = null;
 
@@ -92,7 +113,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('pointerdown', unlockOnce, { passive: true });
 
   $('celeb-note-text').textContent = APP_CONFIG.celebrationNote;
-  updateMuteUI();
+  initMusicPlayer();
   buildCoverAndFontPickers();
   buildStickerPicker();
   bindEvents();
@@ -137,12 +158,183 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
-function updateMuteUI() {
-  const muted = sfx.isMuted();
-  $('mute-icon').innerHTML = muted
-    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
-    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
-  $('mute-btn').setAttribute('aria-pressed', String(muted));
+function initMusicPlayer() {
+  const audio = $('bg-music-audio');
+  if (!audio || !PLAYLIST.length) return;
+  music.audio = audio;
+  music.muted = false;
+  music.trackIndex = 0;
+  music.playing = false;
+  music.waitingForGesture = false;
+  music.infoOpen = false;
+  sfx.setMuted(false);
+
+  audio.volume = 0.72;
+  audio.loop = false;
+  audio.src = `./audio/${encodeURIComponent(PLAYLIST[0])}`;
+
+  audio.addEventListener('play', () => {
+    music.playing = true;
+    music.waitingForGesture = false;
+    updateCdPlayerUI();
+  });
+
+  audio.addEventListener('pause', () => {
+    music.playing = false;
+    updateCdPlayerUI();
+  });
+
+  audio.addEventListener('ended', () => {
+    if (music.muted) return;
+    music.trackIndex = (music.trackIndex + 1) % PLAYLIST.length;
+    audio.src = `./audio/${encodeURIComponent(PLAYLIST[music.trackIndex])}`;
+    audio.play().catch(() => {
+      music.playing = false;
+      music.waitingForGesture = true;
+      updateCdPlayerUI();
+    });
+    if (music.infoOpen) {
+      showCdPopup('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 6000);
+    }
+  });
+
+  audio.addEventListener('error', () => {
+    music.playing = false;
+    updateCdPlayerUI();
+  });
+
+  updateCdPlayerUI();
+  clearTimeout(music.startTimer);
+  music.startTimer = setTimeout(() => {
+    if (!music.muted && !music.playing) startMusicPlayback({ showPopup: false });
+  }, 3000);
+}
+
+function attachMusicGestureFallback() {
+  if (music.gestureListener) return;
+  const onFirstGesture = (ev) => {
+    if (ev.target?.closest?.('#cd-player-btn')) return;
+    removeMusicGestureFallback();
+    if (!music.muted && !music.playing) {
+      startMusicPlayback({ showPopup: false });
+    }
+  };
+  music.gestureListener = onFirstGesture;
+  document.addEventListener('pointerdown', onFirstGesture, { passive: true });
+}
+
+function removeMusicGestureFallback() {
+  if (!music.gestureListener) return;
+  document.removeEventListener('pointerdown', music.gestureListener);
+  music.gestureListener = null;
+}
+
+function startMusicPlayback({ showPopup = false } = {}) {
+  if (!music.audio || !PLAYLIST.length || music.muted) return;
+  if (!music.audio.src) {
+    music.audio.src = `./audio/${encodeURIComponent(PLAYLIST[music.trackIndex])}`;
+  }
+  const p = music.audio.play();
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      music.playing = true;
+      music.waitingForGesture = false;
+      removeMusicGestureFallback();
+      updateCdPlayerUI();
+      if (showPopup) {
+        showCdPopup('Now playing', songNameFromFile(PLAYLIST[music.trackIndex]), false, 6000);
+      }
+    }).catch(() => {
+      music.playing = false;
+      music.waitingForGesture = true;
+      attachMusicGestureFallback();
+      updateCdPlayerUI();
+    });
+  }
+}
+
+function showCdPopup(tagText, mainText, isMutedNote = false, hideAfterMs = 6000) {
+  const popup = $('cd-song-popup');
+  const tag = $('cd-song-tag');
+  const name = $('cd-song-name');
+  if (!popup || !tag || !name) return;
+
+  tag.textContent = tagText;
+  name.textContent = mainText;
+  popup.classList.toggle('is-muted-note', isMutedNote);
+  popup.classList.remove('hidden');
+  music.infoOpen = !isMutedNote;
+
+  clearTimeout(music.popupTimer);
+  music.popupTimer = setTimeout(() => {
+    hideCdPopup();
+  }, hideAfterMs);
+}
+
+function hideCdPopup() {
+  const popup = $('cd-song-popup');
+  if (popup) popup.classList.add('hidden');
+  music.infoOpen = false;
+  clearTimeout(music.popupTimer);
+  updateCdPlayerUI();
+}
+
+function updateCdPlayerUI() {
+  const btn = $('cd-player-btn');
+  if (!btn) return;
+  const activeSpin = music.playing && !music.muted;
+  btn.classList.toggle('is-playing', activeSpin);
+  btn.classList.toggle('is-muted', music.muted);
+  btn.setAttribute('aria-pressed', String(music.muted));
+  if (music.muted) {
+    btn.setAttribute('aria-label', 'Unmute and play music');
+  } else if (music.infoOpen) {
+    btn.setAttribute('aria-label', 'Mute music');
+  } else {
+    btn.setAttribute('aria-label', 'Show current song name');
+  }
+}
+
+function handleCdPlayerClick() {
+  if (!music.audio || !PLAYLIST.length) return;
+  clearTimeout(music.startTimer);
+  sfx.unlock();
+
+  // If muted, unmute and resume playing
+  if (music.muted) {
+    music.muted = false;
+    sfx.setMuted(false);
+    sfx.tap(1.15);
+    startMusicPlayback({ showPopup: true });
+    updateCdPlayerUI();
+    return;
+  }
+
+  // If not yet playing (clicked before 3s or browser blocked autoplay), start & show song name
+  if (!music.playing) {
+    sfx.tap(1.1);
+    startMusicPlayback({ showPopup: true });
+    updateCdPlayerUI();
+    return;
+  }
+
+  // If playing and song name is NOT currently shown -> show song name
+  if (!music.infoOpen) {
+    sfx.tap(1.05);
+    const title = songNameFromFile(PLAYLIST[music.trackIndex]);
+    showCdPopup('Now playing', title, false, 6000);
+    updateCdPlayerUI();
+    return;
+  }
+
+  // Second click on CD while song name is shown -> mute
+  music.muted = true;
+  sfx.setMuted(true);
+  removeMusicGestureFallback();
+  music.audio.pause();
+  music.playing = false;
+  showCdPopup('Muted', 'Tap CD to resume', true, 2400);
+  updateCdPlayerUI();
 }
 
 function updateModeBadges() {
@@ -1436,10 +1628,8 @@ async function handleConfirmPost() {
 function bindEvents() {
   setupStickerGestureListeners();
 
-  $('mute-btn').addEventListener('click', () => {
-    sfx.toggleMute();
-    updateMuteUI();
-  });
+  $('cd-player-btn')?.addEventListener('click', handleCdPlayerClick);
+  $('cd-song-popup')?.addEventListener('click', hideCdPopup);
 
   $('demo-toggle-btn').addEventListener('click', () => {
     if (!isDemoPortalOpen()) {

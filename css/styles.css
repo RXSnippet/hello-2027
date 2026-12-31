@@ -370,29 +370,224 @@ button {
   border: 1.5px solid var(--ink);
 }
 
-.glass-icon-btn {
+/* Spinning CD Music Player (flat screen-printed poster style) */
+.cd-player-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.cd-player-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  background: var(--cream);
-  color: var(--ink);
-  border: 2px solid var(--ink);
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2.5px solid var(--ink);
   border-radius: 9999px;
+  background: var(--cream);
   box-shadow: var(--shadow-sm);
-  transition: transform 200ms var(--ease-squash);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 200ms var(--ease-squash), box-shadow 200ms ease;
 }
 
-.glass-icon-btn:active {
+.cd-player-btn:active {
   transform: translate(1px, 1px) scale(0.94);
   box-shadow: 1px 1px 0px var(--ink);
 }
 
-.glass-icon-btn span {
+.cd-disc {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  overflow: hidden;
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      transparent 0px,
+      transparent 3.5px,
+      rgba(27, 27, 36, 0.14) 3.5px,
+      rgba(27, 27, 36, 0.14) 4.4px
+    ),
+    conic-gradient(
+      from -30deg,
+      #1b1b24 0deg 42deg,
+      #7893ff 42deg 88deg,
+      #fdf0d2 88deg 112deg,
+      #2fd0b5 112deg 152deg,
+      #1b1b24 152deg 222deg,
+      #ff3d9a 222deg 268deg,
+      #fdf0d2 268deg 292deg,
+      #8f2bf5 292deg 330deg,
+      #1b1b24 330deg 360deg
+    );
+  will-change: transform;
+}
+
+.cd-player-btn.is-playing .cd-disc {
+  animation: cdSpin 3.4s linear infinite;
+}
+
+.cd-player-btn.is-muted .cd-disc {
+  animation: cdSpin 3.4s linear infinite;
+  animation-play-state: paused;
+  filter: saturate(0.2) brightness(0.92);
+}
+
+.cd-shine {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 10deg,
+    rgba(253, 240, 210, 0.55) 0deg 20deg,
+    transparent 20deg 180deg,
+    rgba(253, 240, 210, 0.45) 180deg 200deg,
+    transparent 200deg 360deg
+  );
+  pointer-events: none;
+}
+
+.cd-label-ring {
+  position: relative;
+  z-index: 2;
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  background: var(--yellow);
+  border: 2px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cd-hole {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--ink);
+}
+
+.cd-mute-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  z-index: 4;
+  width: 19px;
+  height: 19px;
+  border-radius: 9999px;
+  background: #e62e2d;
+  color: var(--cream);
+  border: 2px solid var(--ink);
+  box-shadow: 1.5px 1.5px 0px var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 220ms var(--ease-squash);
+}
+
+.cd-player-btn.is-muted .cd-mute-badge {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.cd-song-popup {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 92;
+  min-width: 170px;
+  max-width: min(268px, calc(100vw - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  background: var(--paper-yellow);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+  text-align: left;
+  cursor: pointer;
+  animation: cdPopupIn 200ms var(--ease-squash) both;
+}
+
+.cd-song-popup::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: 15px;
+  width: 11px;
+  height: 11px;
+  background: var(--paper-yellow);
+  border-top: 2.5px solid var(--ink);
+  border-left: 2.5px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+.cd-song-tag {
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cobalt);
+  line-height: 1.1;
+}
+
+.cd-song-popup.is-muted-note .cd-song-tag {
+  color: #e62e2d;
+}
+
+.cd-song-name {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+@keyframes cdSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cdPopupIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-player-btn.is-playing .cd-disc,
+  .cd-player-btn.is-muted .cd-disc {
+    animation: none;
+  }
+  .cd-song-popup {
+    animation: none;
+  }
 }
 
 /* ============================================================================

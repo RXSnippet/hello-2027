@@ -51,17 +51,29 @@
           <span id="demo-pill-label">Demo</span>
         </button>
 
-        <button
-          id="mute-btn"
-          class="glass-icon-btn"
-          type="button"
-          aria-label="Toggle sound effects"
-          aria-pressed="false"
-        >
-          <span id="mute-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-          </span>
-        </button>
+        <div class="cd-player-wrap">
+          <button
+            id="cd-player-btn"
+            class="cd-player-btn"
+            type="button"
+            aria-label="Show current song"
+            aria-pressed="false"
+          >
+            <span class="cd-disc" aria-hidden="true">
+              <span class="cd-shine"></span>
+              <span class="cd-label-ring">
+                <span class="cd-hole"></span>
+              </span>
+            </span>
+            <span class="cd-mute-badge" aria-hidden="true">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </span>
+          </button>
+          <div id="cd-song-popup" class="cd-song-popup hidden" role="status" aria-live="polite">
+            <span id="cd-song-tag" class="cd-song-tag">Now playing</span>
+            <span id="cd-song-name" class="cd-song-name"></span>
+          </div>
+        </div>
       </header>
 
       <!-- Demo Mode Sheet -->
@@ -882,6 +894,7 @@
       </div>
     </div>
 
+    <audio id="bg-music-audio" preload="metadata" playsinline></audio>
     <script type="module" src="./js/app.js"></script>
   </body>
 </html>
