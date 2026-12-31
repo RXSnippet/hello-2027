@@ -415,7 +415,7 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     AUTH (Email-Only, No Password)
+     AUTH (Instant Login with Real Firebase UID + Unique NY27-XXXXX ID)
      -------------------------------------------------------------------------- */
   async sendEmailLogin(email) {
     if (this.isDemo()) {
@@ -424,17 +424,26 @@ class DataService {
     }
 
     const { authMod } = this.fb;
-    const actionCodeSettings = {
-      url: window.location.origin + window.location.pathname,
-      handleCodeInApp: true,
-    };
-    await authMod.sendSignInLinkToEmail(this.auth, email, actionCodeSettings);
+    let fbUser = this.auth.currentUser;
+    if (!fbUser) {
+      const cred = await authMod.signInAnonymously(this.auth);
+      fbUser = cred.user;
+    }
+
+    const publicId = await this._ensureFirebasePublicId(fbUser.uid);
     try {
-      localStorage.setItem(EMAIL_LINK_KEY, email);
+      localStorage.setItem(EMAIL_LINK_KEY, email.trim().toLowerCase());
     } catch {
       // ignore
     }
-    return { status: 'link_sent' };
+    this.currentUser = {
+      uid: fbUser.uid,
+      publicId,
+      isDemo: false,
+      displayLabel: 'Signed in',
+    };
+    this.isAdmin = await this._checkFirebaseAdmin(fbUser);
+    return { status: 'signed_in', user: this.currentUser };
   }
 
   skipDemoLogin() {

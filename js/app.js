@@ -495,7 +495,7 @@ async function handleLoginSubmit(e) {
       const next = state.pendingRouteAfterLogin || 'postbox';
       state.pendingRouteAfterLogin = null;
       await goToScreen(next);
-      showToast('Signed in! Welcome to Hello 2027.');
+      showToast(`Signed in! Your ID: ${res.user?.publicId || 'ready'}`);
     } else {
       sfx.success();
       const s = $('login-status-msg');
