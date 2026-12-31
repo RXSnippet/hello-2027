@@ -1079,12 +1079,42 @@ button {
   font-family: var(--font-card);
   font-size: 15px;
   color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .home-footer em {
   font-style: normal;
   font-weight: 700;
   color: var(--cobalt);
+}
+
+.demo-cutoff-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper-yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 9999px;
+  padding: 5px 14px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.demo-cutoff-timer strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--cobalt);
+  font-weight: 700;
+}
+
+.demo-cutoff-timer.closed {
+  background: var(--cream-dark);
+  color: var(--ink-muted);
 }
 
 /* ============================================================================

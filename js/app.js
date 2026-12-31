@@ -19,6 +19,7 @@ const STEP_LABELS = [
 ];
 
 const NEW_YEAR_TARGET_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+const DEMO_PORTAL_END_MS = new Date(2026, 11, 31, 21, 0, 0, 0).getTime(); // 9:00 PM Dec 31, 2026
 const LOCK_MESSAGE = 'It is locked. It will unlock on 1st January 2027.';
 
 const LOCK_ICON_SVG =
@@ -97,20 +98,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupScrollObserver();
 
   const params = new URLSearchParams(window.location.search);
-  const urlDemo = params.get('demo') === '1';
+  const demoAllowed = Date.now() < DEMO_PORTAL_END_MS;
+  const urlDemo = demoAllowed && params.get('demo') === '1';
   state.demoActive = urlDemo;
   const initRes = await dataService.init({ forceDemo: urlDemo });
   await syncServerClock();
   updateModeBadges();
   updateDemoAdminLabel();
 
-  if (urlDemo) {
+  if (getSyncedNow() >= DEMO_PORTAL_END_MS) {
+    state.demoActive = false;
+  }
+
+  if (urlDemo && getSyncedNow() < DEMO_PORTAL_END_MS) {
     openDemoPanel(true);
   } else if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
     state.hasCelebrated = true;
     showCelebrationPopup(false);
     $('midnight-banner').classList.remove('hidden');
   }
+  updateDemoCutoffUI();
   updateLockUI();
   tickClock();
   setInterval(tickClock, 200);
@@ -333,7 +340,53 @@ function updateFlipUnit(unit, val) {
   card.classList.add('is-flipping');
 }
 
+function isDemoPortalOpen() {
+  return getSyncedNow() < DEMO_PORTAL_END_MS;
+}
+
+function updateDemoCutoffUI() {
+  const timerWrap = $('demo-cutoff-timer');
+  const timeEl = $('demo-cutoff-time');
+  const demoBtn = $('demo-toggle-btn');
+  const demoPanel = $('demo-panel');
+  const remaining = DEMO_PORTAL_END_MS - getSyncedNow();
+
+  if (remaining <= 0) {
+    if (demoBtn) demoBtn.classList.add('hidden');
+    if (demoPanel) demoPanel.classList.add('hidden');
+    if (timerWrap) {
+      timerWrap.classList.add('closed');
+      timerWrap.textContent = 'Demo portal is now closed';
+    }
+    if (state.demoActive || state.demoTargetMs) {
+      state.demoActive = false;
+      state.demoTargetMs = null;
+      state.lastTickSec = null;
+      state.lastClockValues = { days: '', hours: '', minutes: '', seconds: '' };
+      if (getSyncedNow() < NEW_YEAR_TARGET_MS) {
+        state.hasCelebrated = false;
+        $('celebration-modal')?.classList.add('hidden');
+        $('midnight-banner')?.classList.add('hidden');
+        $('final-ten-overlay')?.classList.add('hidden');
+        if (state.screen !== 'home') goToScreen('home');
+      }
+      updateLockUI();
+    }
+    return;
+  }
+
+  if (demoBtn) demoBtn.classList.remove('hidden');
+  if (timerWrap && timeEl) {
+    const totalSec = Math.ceil(remaining / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    timeEl.textContent = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+  }
+}
+
 function tickClock() {
+  updateDemoCutoffUI();
   const nowMs = getSyncedNow();
   const targetMs = state.demoTargetMs ?? NEW_YEAR_TARGET_MS;
   const diff = targetMs - nowMs;
@@ -1389,6 +1442,10 @@ function bindEvents() {
   });
 
   $('demo-toggle-btn').addEventListener('click', () => {
+    if (!isDemoPortalOpen()) {
+      showToast('Demo portal is closed.');
+      return;
+    }
     sfx.tap(1.15);
     openDemoPanel($('demo-panel').classList.contains('hidden'));
   });
