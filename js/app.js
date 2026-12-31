@@ -168,9 +168,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
       refreshUserQuota();
     }
-    if (!hasSeenFirstVisitIntro()) {
-      startFirstVisitIntro();
-    }
+    startFirstVisitIntro();
   } else {
     updateLockUI();
     tickClock();
