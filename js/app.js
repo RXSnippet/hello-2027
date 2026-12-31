@@ -696,7 +696,25 @@ async function handleLoginSubmit(e) {
       const next = state.pendingRouteAfterLogin || 'postbox';
       state.pendingRouteAfterLogin = null;
       await goToScreen(next);
-      showToast(`Signed in! Your ID: ${res.user?.publicId || 'ready'}`);
+      const uid = res.user?.uid || '';
+      const welcomeKey = `hello2027_welcomed_${uid}`;
+      let alreadyWelcomed = false;
+      try {
+        alreadyWelcomed = Boolean(uid) && localStorage.getItem(welcomeKey) === '1';
+      } catch {
+        alreadyWelcomed = false;
+      }
+      if (!alreadyWelcomed) {
+        try {
+          if (uid) localStorage.setItem(welcomeKey, '1');
+        } catch {
+          // ignore
+        }
+        state.hasCelebrated = true;
+        showCelebrationPopup(true);
+      } else {
+        showToast(`Signed in! Your ID: ${res.user?.publicId || 'ready'}`);
+      }
     } else {
       sfx.success();
       const s = $('login-status-msg');
@@ -1723,12 +1741,16 @@ function bindEvents() {
   const closeCeleb = () => {
     sfx.tap(0.95);
     $('celebration-modal').classList.add('hidden');
-    $('midnight-banner').classList.remove('hidden');
+    if (state.screen === 'home') {
+      $('midnight-banner').classList.remove('hidden');
+    }
   };
   $('celeb-close-x').addEventListener('click', closeCeleb);
   $('celeb-close-btn').addEventListener('click', () => {
     closeCeleb();
-    setTimeout(() => $('send-card-section').scrollIntoView({ behavior: 'smooth' }), 180);
+    if (state.screen === 'home') {
+      setTimeout(() => $('send-card-section').scrollIntoView({ behavior: 'smooth' }), 180);
+    }
   });
 
   $('send-card-btn').addEventListener('click', () => {
