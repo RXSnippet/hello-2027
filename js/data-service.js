@@ -95,6 +95,27 @@ function generateRandomPublicId() {
   return `NY27-${code}`;
 }
 
+async function deriveEmailCredential(cleanEmail) {
+  const input = `hello2027-wall-rx::v1::${cleanEmail}`;
+  if (window.crypto?.subtle) {
+    const bytes = new TextEncoder().encode(input);
+    const hashBuf = await window.crypto.subtle.digest('SHA-256', bytes);
+    const hex = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `H27#${hex.slice(0, 32)}!`;
+  }
+  // Safe deterministic fallback if subtle crypto is unavailable
+  let h1 = 5381;
+  let h2 = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 = ((h1 * 33) ^ c) >>> 0;
+    h2 = Math.imul(h2 ^ c, 16777619) >>> 0;
+  }
+  return `H27#${h1.toString(16)}${h2.toString(16)}!`;
+}
+
 class DataService {
   constructor() {
     this.mode = 'demo'; // 'demo' | 'firebase'
@@ -415,24 +436,41 @@ class DataService {
   }
 
   /* --------------------------------------------------------------------------
-     AUTH (Instant Login with Real Firebase UID + Unique NY27-XXXXX ID)
+     AUTH (Instant Login with Fixed Permanent Firebase UID per Email)
      -------------------------------------------------------------------------- */
   async sendEmailLogin(email) {
+    const cleanEmail = email.trim().toLowerCase();
     if (this.isDemo()) {
-      const user = this._saveDemoUser(email);
+      const user = this._saveDemoUser(cleanEmail);
       return { status: 'signed_in', user };
     }
 
     const { authMod } = this.fb;
-    let fbUser = this.auth.currentUser;
-    if (!fbUser) {
-      const cred = await authMod.signInAnonymously(this.auth);
+    const secret = await deriveEmailCredential(cleanEmail);
+    let fbUser = null;
+
+    // Try signing into the existing account for this email first so the UID never changes
+    try {
+      const cred = await authMod.signInWithEmailAndPassword(this.auth, cleanEmail, secret);
       fbUser = cred.user;
+    } catch (err) {
+      const code = err?.code || '';
+      if (
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/invalid-login-credentials'
+      ) {
+        // First time this email signs in — create permanent account with fixed UID
+        const cred = await authMod.createUserWithEmailAndPassword(this.auth, cleanEmail, secret);
+        fbUser = cred.user;
+      } else {
+        throw err;
+      }
     }
 
     const publicId = await this._ensureFirebasePublicId(fbUser.uid);
     try {
-      localStorage.setItem(EMAIL_LINK_KEY, email.trim().toLowerCase());
+      localStorage.setItem(EMAIL_LINK_KEY, cleanEmail);
     } catch {
       // ignore
     }
