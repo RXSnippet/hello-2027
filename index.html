@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Instrument+Serif:ital@0;1&family=Kalam:wght@400;700&family=Lilita+One&family=Plus+Jakarta+Sans:wght@600;700&family=Rubik:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./css/styles.css?v=20270103" />
+    <link rel="stylesheet" href="./css/styles.css?v=20270104" />
   </head>
   <body>
     <!-- DESKTOP GATE (> 480px): strictly "Please open on your phone." -->
@@ -48,7 +48,7 @@
 
       <!-- Minimal Floating Top Bar -->
       <header class="top-controls" aria-label="Quick controls">
-        <button id="top-home-btn" class="glass-pill top-home-btn" type="button" aria-label="Go back to home page">
+        <button id="top-home-btn" class="glass-pill top-home-btn hidden" type="button" aria-label="Go back to home page">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
           <span>Home</span>
         </button>
@@ -92,7 +92,7 @@
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <!-- ============ SCREEN 1 & 4: HOME (COUNTDOWN ON COBALT + SCROLL SECTION ON CREAM) ============ -->
-      <main id="screen-home" class="screen">
+      <main id="screen-home" class="screen active">
         <section class="hero-section">
           <div class="halftone-dots hero-halftone" aria-hidden="true"></div>
 
@@ -245,7 +245,7 @@
       </main>
 
       <!-- ============ SCREEN 6: GREETING CARD POST BOX (Flat Cream Poster) ============ -->
-      <main id="screen-postbox" class="screen active">
+      <main id="screen-postbox" class="screen">
         <div class="postbox-page">
           <section class="postbox-hero">
             <div id="hero-postbox-svg" class="postbox-art" aria-hidden="true">
@@ -663,7 +663,7 @@
       </main>
 
       <!-- ============ FLAT POSTER BOTTOM DOCK ============ -->
-      <nav id="bottom-nav" class="bottom-nav" aria-label="Primary mobile navigation">
+      <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Primary mobile navigation">
         <button class="nav-btn active" type="button" data-nav="postbox">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span>Card Wall</span>
@@ -909,6 +909,6 @@
     </div>
 
     <audio id="bg-music-audio" preload="none" playsinline></audio>
-    <script type="module" src="./js/app.js?v=20270103"></script>
+    <script type="module" src="./js/app.js?v=20270104"></script>
   </body>
 </html>

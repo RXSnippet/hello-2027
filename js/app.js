@@ -161,12 +161,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (getSyncedNow() >= NEW_YEAR_TARGET_MS) {
     state.hasCelebrated = true;
+    $('midnight-banner')?.classList.remove('hidden');
     updateLockUI();
     tickClock();
+    await goToScreen('home');
     if (initOutcome.status === 'fulfilled' && initOutcome.value?.user) {
-      await refreshUserQuota();
+      refreshUserQuota();
     }
-    await goToScreen('postbox');
     if (!hasSeenFirstVisitIntro()) {
       startFirstVisitIntro();
     }
