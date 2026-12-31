@@ -330,6 +330,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   padding: 0 20px;
   z-index: 80;
   pointer-events: none;
@@ -377,7 +378,28 @@ button {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
+}
+
+.top-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--cream);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 9999px;
+  padding: 8px 13px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.top-home-btn:active {
+  transform: translate(1px, 1px) scale(0.94);
+  box-shadow: 1px 1px 0px var(--ink);
 }
 
 .cd-mute-btn {

@@ -526,7 +526,6 @@ function updateLockUI() {
 
 async function goToScreen(target) {
   if (target === 'mycards') target = 'inbox';
-  if (target === 'home' && isWallUnlocked()) target = 'postbox';
 
   if ((target === 'postbox' || target === 'create' || target === 'inbox' || target === 'drafts' || target === 'sent') && !isWallUnlocked()) {
     sfx.error();
@@ -548,6 +547,7 @@ async function goToScreen(target) {
   $('screen-sent')?.classList.toggle('active', target === 'sent');
   $('screen-create').classList.toggle('active', target === 'create');
   $('bottom-nav').classList.toggle('hidden', target === 'home');
+  $('top-home-btn')?.classList.toggle('hidden', target === 'home');
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     const navTarget = target === 'drafts' || target === 'sent' ? 'inbox' : target;
@@ -1718,6 +1718,11 @@ async function handleConfirmPost() {
    ============================================================================ */
 function bindEvents() {
   setupStickerGestureListeners();
+
+  $('top-home-btn')?.addEventListener('click', () => {
+    sfx.tap(0.98);
+    goToScreen('home');
+  });
 
   $('cd-player-btn')?.addEventListener('click', handleCdPlayerClick);
   $('cd-mute-btn')?.addEventListener('click', handleCdMuteClick);
