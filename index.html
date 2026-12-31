@@ -380,9 +380,6 @@
             </div>
 
             <div class="wall-meta-row">
-              <button id="inbox-drafts-btn" class="meta-chip drafts-open-chip" type="button">
-                Drafts (<span id="inbox-drafts-count">0</span>)
-              </button>
               <span id="inbox-quota-pill" class="meta-chip">0/20 sent</span>
               <button id="inbox-logout-btn" class="text-chip" type="button">Sign out</button>
             </div>
@@ -429,6 +426,15 @@
           </div>
 
           <div class="env-center">
+            <!-- Empty state shown INSIDE the box when there is no unseen mail -->
+            <div id="env-empty-state" class="env-empty-state hidden">
+              <div class="env-empty-icon" aria-hidden="true">
+                <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="3"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              </div>
+              <h2 class="env-empty-title">No mail</h2>
+              <p class="env-empty-sub">Share your unique ID so friends can send you greeting cards.</p>
+            </div>
+
             <!-- Smooth 3-Layer Clipped Envelope + Card Cover Stage -->
             <div id="env-actor" class="env-actor">
               <!-- Envelope body (slides down & fades cleanly after card rises out) -->

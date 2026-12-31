@@ -653,6 +653,9 @@ function updatePostBoxState() {
   if ($('inbox-drafts-count')) {
     $('inbox-drafts-count').textContent = String(draftCount);
   }
+  if ($('env-drafts-count')) {
+    $('env-drafts-count').textContent = String(draftCount);
+  }
 }
 
 function renderDraftsWall() {
@@ -719,36 +722,51 @@ function clearEnvTimers() {
 
 function openEnvelopeModal() {
   const unseen = getActiveMails();
-  if (!unseen.length) {
-    sfx.error();
-    showToast('No mail');
-    return;
-  }
   state.envQueue = [...unseen];
   state.envIndex = 0;
   renderCurrentEnvelope();
   $('envelope-modal').classList.remove('hidden');
-  sfx.tap(1.1);
+  sfx.tap(unseen.length ? 1.1 : 0.95);
 }
 
 function renderCurrentEnvelope() {
   clearEnvTimers();
-  const card = state.envQueue[state.envIndex];
-  if (!card) {
-    closeEnvelopeModal();
-    updatePostBoxState();
-    return;
-  }
-
   const draftCount = getDraftMails().length;
   const draftsBtn = $('env-drafts-btn');
   if (draftsBtn) {
     draftsBtn.innerHTML = `Drafts (<span id="env-drafts-count">${draftCount}</span>)`;
   }
 
+  const card = state.envQueue[state.envIndex];
+  const emptyState = $('env-empty-state');
+  const actor = $('env-actor');
+  const stageCard = $('env-stage-card');
+  const footer = document.querySelector('.env-footer');
+  const actionBtn = $('env-action-btn');
+
+  // Empty state INSIDE the box when there is no unseen mail
+  if (!card) {
+    if (emptyState) emptyState.classList.remove('hidden');
+    if (actor) actor.classList.add('hidden');
+    if (stageCard) {
+      stageCard.classList.add('hidden');
+      stageCard.classList.remove('is-shown');
+    }
+    if (footer) footer.classList.add('hidden');
+    if (actionBtn) {
+      actionBtn.textContent = '×';
+      actionBtn.classList.add('is-close');
+      actionBtn.setAttribute('aria-label', 'Close mail box');
+    }
+    return;
+  }
+
+  if (emptyState) emptyState.classList.add('hidden');
+  if (actor) actor.classList.remove('hidden');
+  if (footer) footer.classList.remove('hidden');
+
   // Top-right button: "Next →" while more unseen mails remain, "×" on the last one!
   const hasMoreAfter = state.envIndex < state.envQueue.length - 1;
-  const actionBtn = $('env-action-btn');
   if (actionBtn) {
     if (hasMoreAfter) {
       actionBtn.textContent = 'Next →';
@@ -762,8 +780,6 @@ function renderCurrentEnvelope() {
   }
 
   state.envState = 'sealed';
-  const actor = $('env-actor');
-  const stageCard = $('env-stage-card');
   actor.classList.remove('is-opening', 'is-sliding', 'is-leaving');
   stageCard.classList.add('hidden');
   stageCard.classList.remove('is-shown');
@@ -1537,7 +1553,7 @@ function bindEvents() {
     }
   });
   $('inbox-postbox-btn').addEventListener('click', openEnvelopeModal);
-  $('inbox-drafts-btn').addEventListener('click', () => {
+  $('inbox-drafts-btn')?.addEventListener('click', () => {
     sfx.tap(1.1);
     goToScreen('drafts');
   });
