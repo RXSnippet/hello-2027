@@ -982,9 +982,7 @@ function openCardModal(card) {
       : `${relativeTime(card.createdAt)} ago`;
   syncModalLikeUI(card);
 
-  const isOwner = dataService.currentUser && card.authorId === dataService.currentUser.uid;
   const isAdmin = dataService.isAdmin;
-  $('card-report-btn').classList.toggle('hidden', Boolean(isOwner) || card.visibility === 'private');
   $('card-admin-hide-btn').classList.toggle('hidden', !isAdmin || card.visibility === 'private');
   $('card-admin-hide-btn').textContent = card.hidden ? 'Unhide card' : 'Hide card';
 
@@ -1676,37 +1674,232 @@ function bindEvents() {
     if (e.target === $('card-open-modal')) closeCardModal();
   });
 
-  // Report & Admin Hide & Delete
-  $('card-report-btn').addEventListener('click', () => {
-    if (!dataService.currentUser) {
-      closeCardModal();
-      openLoginModal();
-      return;
+/* ============================================================================
+   SAVE NOTE AS CRISP FLAT-POSTER PNG IMAGE (1080x1440)
+   ============================================================================ */
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function wrapCanvasLines(ctx, text, maxWidth) {
+  const lines = [];
+  const paragraphs = String(text || '').split(/\r?\n/);
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
     }
-    sfx.tap(1);
-    $('report-modal').classList.remove('hidden');
-  });
-  $('report-close-btn').addEventListener('click', () => $('report-modal').classList.add('hidden'));
-  document.querySelectorAll('.reason-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sfx.tap(1.1);
-      state.selectedReportReason = btn.dataset.reason;
-      document.querySelectorAll('.reason-btn').forEach((b) =>
-        b.classList.toggle('active', b === btn)
-      );
+    let current = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = `${current} ${words[i]}`;
+      if (ctx.measureText(test).width <= maxWidth) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    lines.push(current);
+  }
+  return lines;
+}
+
+async function saveCardNoteImage(card) {
+  if (!card) return;
+  const btn = $('card-save-btn');
+  if (btn) btn.disabled = true;
+
+  try {
+    if (document.fonts?.ready) {
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 900))]);
+    }
+
+    const W = 1080;
+    const H = 1440;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const ink = '#1B1B24';
+    const paper = '#FFF3B0';
+    const cream = '#FDF0D2';
+    const orange = '#FF5A2C';
+    const cobalt = '#1F1FC4';
+    const colorMeta = getCoverColorMeta(card.design?.bgColor || '#FF3D9A');
+    const bgHex = colorMeta.color === '#FFFFFF' || colorMeta.color === '#FDF0D2' ? '#FF3D9A' : colorMeta.color;
+
+    // Flat poster background matching the card vibe
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle halftone dots in top-right corner
+    ctx.fillStyle = 'rgba(253, 240, 210, 0.22)';
+    for (let rx = W - 260; rx < W + 20; rx += 32) {
+      for (let ry = 20; ry < 260; ry += 32) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Hard ink offset shadow + paper-yellow note card
+    const cx = 88;
+    const cy = 128;
+    const cw = W - 176;
+    const ch = H - 280;
+    drawRoundedRect(ctx, cx + 22, cy + 22, cw, ch, 48);
+    ctx.fillStyle = ink;
+    ctx.fill();
+
+    drawRoundedRect(ctx, cx, cy, cw, ch, 48);
+    ctx.fillStyle = paper;
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+
+    // Decorative teal 4-point sparkle at top-right corner of the card
+    ctx.save();
+    ctx.translate(cx + cw - 12, cy + 8);
+    ctx.beginPath();
+    ctx.moveTo(0, -56);
+    ctx.lineTo(14, -14);
+    ctx.lineTo(56, 0);
+    ctx.lineTo(14, 14);
+    ctx.lineTo(0, 56);
+    ctx.lineTo(-14, 14);
+    ctx.lineTo(-56, 0);
+    ctx.lineTo(-14, -14);
+    ctx.closePath();
+    ctx.fillStyle = '#2FD0B5';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = cream;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+
+    // Orange header pill
+    const pillX = cx + 64;
+    const pillY = cy + 72;
+    drawRoundedRect(ctx, pillX, pillY, 412, 64, 32);
+    ctx.fillStyle = orange;
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.font = '700 28px "Rubik", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('HAPPY NEW YEAR 2027', pillX + 34, pillY + 34);
+
+    let cursorY = pillY + 122;
+
+    // Optional dedication ("to my lovely friend Rupam" / "to my viewers")
+    const dedication = String(card.recipientLabel || '').trim();
+    if (dedication) {
+      ctx.font = '700 38px "Kalam", cursive, sans-serif';
+      const dedW = Math.min(cw - 128, ctx.measureText(dedication).width + 52);
+      drawRoundedRect(ctx, pillX, cursorY - 24, dedW, 66, 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.fill();
+      ctx.save();
+      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(27,27,36,0.45)';
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = cobalt;
+      ctx.fillText(dedication, pillX + 26, cursorY + 11, cw - 170);
+      cursorY += 98;
+    }
+
+    // Handwritten note body
+    const noteText = String(card.note || '');
+    const noteFontSize = noteText.length > 180 ? 44 : noteText.length > 110 ? 50 : 58;
+    const lineHeight = Math.round(noteFontSize * 1.44);
+    ctx.font = `700 ${noteFontSize}px "Kalam", cursive, sans-serif`;
+    ctx.fillStyle = ink;
+    ctx.textBaseline = 'top';
+    const maxNoteWidth = cw - 128;
+    const lines = wrapCanvasLines(ctx, noteText, maxNoteWidth).slice(0, 12);
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, pillX, cursorY + idx * lineHeight);
     });
-  });
-  $('report-submit-btn').addEventListener('click', async () => {
-    if (!state.openedCard) return;
-    try {
-      await dataService.reportCard(state.openedCard.id, state.selectedReportReason);
-      sfx.success();
-      $('report-modal').classList.add('hidden');
-      showToast('Report submitted. Thank you!');
-    } catch (err) {
-      sfx.error();
-      showToast(err.message || 'Already reported.');
-    }
+
+    // Bottom author divider + unique ID chip
+    const footerY = cy + ch - 120;
+    ctx.beginPath();
+    ctx.moveTo(pillX, footerY - 28);
+    ctx.lineTo(cx + cw - 64, footerY - 28);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(27, 27, 36, 0.16)';
+    ctx.stroke();
+
+    ctx.fillStyle = '#464650';
+    ctx.font = '700 42px "Kalam", cursive, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`by ${card.authorName || 'Friend'}`, pillX, footerY + 26);
+
+    const pubId = String(card.authorPublicId || 'NY27-GUEST');
+    ctx.font = '700 28px "Rubik", system-ui, sans-serif';
+    const chipW = ctx.measureText(pubId).width + 44;
+    const chipX = cx + cw - 64 - chipW;
+    drawRoundedRect(ctx, chipX, footerY - 4, chipW, 58, 29);
+    ctx.fillStyle = cream;
+    ctx.fill();
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    ctx.fillStyle = cobalt;
+    ctx.fillText(pubId, chipX + 22, footerY + 26);
+
+    // Watermark below card
+    ctx.fillStyle = bgHex === '#1F1FC4' || bgHex === '#8F2BF5' || bgHex === '#14141F' ? cream : ink;
+    ctx.font = '700 30px "Rubik", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Made by Rupam Bhai  •  Hello 2027', W / 2, H - 72);
+
+    const safeName = String(card.authorName || '2027')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'card';
+    const fileName = `hello-2027-${safeName}.png`;
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not generate image.');
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    sfx.success();
+    showToast('Saved greeting card image!');
+  } catch (err) {
+    sfx.error();
+    showToast(err.message || 'Could not save image.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+  // Save note as image & Admin Hide
+  $('card-save-btn').addEventListener('click', () => {
+    if (state.openedCard) saveCardNoteImage(state.openedCard);
   });
   $('card-admin-hide-btn').addEventListener('click', async () => {
     if (!state.openedCard) return;

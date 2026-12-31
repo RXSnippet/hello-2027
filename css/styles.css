@@ -3075,6 +3075,14 @@ button {
   color: var(--cream);
 }
 
+.save-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--yellow);
+  color: var(--ink);
+}
+
 /* Dedication "to my lovely friend Rupam" on cover & inside */
 .gc-cover-to {
   position: relative;
